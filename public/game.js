@@ -1,0 +1,1050 @@
+// Homeland Invasion - Phaser 3 Game Engine
+(function() {
+'use strict';
+
+const TILE_SIZE = 16;
+const ZOOM = 2;
+const MAP_WIDTH_TILES = 1920;
+const MAP_HEIGHT_TILES = 640;
+const NPC_FIRSTGID = 4097;
+
+// Player start from config (tiles * TILE_SIZE)
+const PLAYER_START_X = 126 * TILE_SIZE * ZOOM;
+const PLAYER_START_Y = 143 * TILE_SIZE * ZOOM;
+
+let npcGidMap = {};
+
+class BootScene extends Phaser.Scene {
+  constructor() { super('Boot'); }
+
+  preload() {
+    const W = this.scale.width, H = this.scale.height;
+    this.add.rectangle(W/2, H/2, W, H, 0x050510);
+    this.add.text(W/2, H/2 - 60, 'HOMELAND INVASION', {
+      fontSize: '28px', color: '#4488cc', fontFamily: 'Courier New',
+      stroke: '#000', strokeThickness: 3
+    }).setOrigin(0.5);
+    this.add.text(W/2, H/2 - 30, 'Atrius City', {
+      fontSize: '16px', color: '#aaccff', fontFamily: 'Courier New'
+    }).setOrigin(0.5);
+    this.add.rectangle(W/2, H/2 + 10, 302, 18, 0x112244).setOrigin(0.5);
+    const bar = this.add.rectangle(W/2 - 150, H/2 + 10, 0, 14, 0x4488cc).setOrigin(0, 0.5);
+    const loadTxt = this.add.text(W/2, H/2 + 32, 'Loading map...', {
+      fontSize: '12px', color: '#aaccff', fontFamily: 'Courier New'
+    }).setOrigin(0.5);
+
+    this.load.on('progress', (val) => {
+      bar.width = 300 * val;
+      loadTxt.setText('Loading... ' + Math.floor(val * 100) + '%');
+    });
+    this.load.on('complete', () => loadTxt.setText('Entering Atrius City...'));
+
+    // Load NPC GID map
+    this.load.json('npc_gids', 'npc_gids.json');
+
+    // Load tileset image
+    this.load.image('homeland_tiles', 'tiles/homeland_tiles.png');
+
+    // Load map
+    this.load.tilemapTiledJSON('main_map', 'maps/main.json');
+  }
+
+  create() {
+    npcGidMap = this.cache.json.get('npc_gids');
+    // Collect all unique NPC files from gid map
+    const npcFiles = new Set();
+    Object.values(npcGidMap).forEach(info => npcFiles.add(info.file));
+    // Store for next scene
+    this.registry.set('npcFiles', Array.from(npcFiles));
+    this.scene.start('Preload');
+  }
+}
+
+class PreloadScene extends Phaser.Scene {
+  constructor() { super('Preload'); }
+
+  preload() {
+    const W = this.scale.width, H = this.scale.height;
+    this.add.rectangle(W/2, H/2, W, H, 0x050510);
+    this.add.text(W/2, H/2 - 30, 'Loading Sprites...', {
+      fontSize: '18px', color: '#4488cc', fontFamily: 'Courier New'
+    }).setOrigin(0.5);
+    this.add.rectangle(W/2, H/2 + 10, 302, 18, 0x112244).setOrigin(0.5);
+    const bar = this.add.rectangle(W/2 - 150, H/2 + 10, 0, 14, 0x44cc44).setOrigin(0, 0.5);
+    const loadTxt = this.add.text(W/2, H/2 + 32, '', {
+      fontSize: '11px', color: '#aaccff', fontFamily: 'Courier New'
+    }).setOrigin(0.5);
+
+    this.load.on('progress', (val) => {
+      bar.width = 300 * val;
+      loadTxt.setText('Sprites: ' + Math.floor(val * 100) + '%');
+    });
+
+    const npcFiles = this.registry.get('npcFiles') || [];
+    npcFiles.forEach(file => {
+      const key = 'npc_' + file.replace(/[.\-]/g, '_');
+      this.load.image(key, 'npcs/' + file);
+    });
+  }
+
+  create() {
+    this.scene.start('Game');
+  }
+}
+
+class GameScene extends Phaser.Scene {
+  constructor() { super('Game'); }
+
+  create() {
+    // Create tilemap
+    const map = this.make.tilemap({ key: 'main_map' });
+    const tileset = map.addTilesetImage('homeland_tiles', 'homeland_tiles');
+
+    if (!tileset) {
+      console.error('Tileset failed to load');
+      return;
+    }
+
+    // Ground layer
+    const groundLayer = map.createLayer('Ground', tileset, 0, 0);
+    if (!groundLayer) { console.error('Ground layer failed'); return; }
+    groundLayer.setScale(ZOOM);
+
+    // Blocking layer for collision
+    const blockingLayer = map.createLayer('Blocking', tileset, 0, 0);
+    if (blockingLayer) {
+      blockingLayer.setScale(ZOOM);
+      blockingLayer.setCollisionByExclusion([-1, 0]);
+    }
+
+    // World bounds
+    const worldW = MAP_WIDTH_TILES * TILE_SIZE * ZOOM;
+    const worldH = MAP_HEIGHT_TILES * TILE_SIZE * ZOOM;
+    this.physics.world.setBounds(0, 0, worldW, worldH);
+
+    // Place NPC objects from Objects layer
+    this.npcSprites = [];
+    const objLayer = map.getObjectLayer('Objects');
+    if (objLayer && objLayer.objects) {
+      objLayer.objects.forEach(obj => {
+        const gidInfo = npcGidMap[String(obj.gid)];
+        if (!gidInfo) return;
+        const key = 'npc_' + gidInfo.file.replace(/[.\-]/g, '_');
+        if (!this.textures.exists(key)) return;
+
+        // Tiled: object y is the BOTTOM of the image
+        const wx = obj.x * ZOOM;
+        const wy = (obj.y - obj.height) * ZOOM;
+
+        try {
+          const sprite = this.add.image(wx, wy, key);
+          sprite.setOrigin(0, 0);
+          // Objects in Tiled are at native size; scale by ZOOM
+          sprite.setScale(ZOOM);
+          // Depth based on bottom of object (y-sorting)
+          const depth = Math.floor((obj.y) / TILE_SIZE) + 5;
+          sprite.setDepth(depth);
+
+          // Mark objects that should draw under player
+          if (obj.properties) {
+            const drawunder = obj.properties.drawunder;
+            if (drawunder === true) sprite.setDepth(1);
+          }
+          this.npcSprites.push(sprite);
+        } catch(e) {}
+      });
+      console.log(`Placed ${this.npcSprites.length} NPC objects`);
+    }
+
+    // Create player sprite
+    this.player = this.createPlayer(PLAYER_START_X, PLAYER_START_Y);
+
+    // Collision with blocking layer
+    if (blockingLayer && this.player) {
+      this.physics.add.collider(this.player, blockingLayer);
+    }
+
+    // Camera follows player
+    this.cameras.main.setBounds(0, 0, worldW, worldH);
+    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    this.cameras.main.setZoom(1);
+
+    // Input — arrow keys move, A=reload, D=shoot, S=strafe lock
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
+    this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
+    this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+    this.keyShift = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+
+    // Strafe lock: hold S to freeze aim direction while moving
+    this.strafeLock = false;
+
+    // Web Audio context for sound FX (lazily started on first user input)
+    this.audioCtx = null;
+    const startAudio = () => this.initAudio();
+    this.input.keyboard.on('keydown', startAudio);
+    this.input.on('pointerdown', startAudio);
+
+    // Player state
+    this.playerHP = 100;
+    this.playerMaxHP = 100;
+    this.playerArmor = 80;
+    this.playerMaxArmor = 100;
+    this.playerMoney = 1276985;
+    this.playerLevel = 8;
+    this.playerXP = 35;
+    this.moveAnimTimer = 0;
+    this.moveFrame = 0;
+    this.lastMinimap = 0;
+    this.lastAutoHP = 0;
+
+    // Facing direction (for shooting): 'right','left','up','down'
+    this.facingDir = 'right';
+
+    // Gun / ammo system — inventory of weapons (pre-filled), each keeps its own ammo
+    this.weapons = [
+      { name: 'AK-47', icon: '🔫', image: 'weapons/ak47.png', mode: 'auto',   ammo: 30, maxAmmo: 30, fireRate: 120, damage: 12 },
+      { name: 'M4',    icon: '🔫', mode: 'auto',   ammo: 30, maxAmmo: 30, fireRate: 100, damage: 10 },
+      { name: 'Glock', icon: '🔫', mode: 'single', ammo: 17, maxAmmo: 17, fireRate: 220, damage: 18 },
+    ];
+    this.equippedIndex = 0;
+    this.gun = this.weapons[this.equippedIndex];
+    // Let the DOM inventory UI (press Q) switch weapons
+    window.equipWeaponInGame = (i) => this.equipWeapon(i);
+    if (window.markEquippedWeapon) window.markEquippedWeapon(this.equippedIndex);
+    if (window.applyWeaponIcons) window.applyWeaponIcons(
+      this.weapons.map((w) => ({ name: w.name, icon: w.icon, image: w.image || null }))
+    );
+    this.lastShot = 0;
+    this.isReloading = false;
+    this.reloadTimer = 0;
+    this.reloadDuration = 2000;
+
+    // Bullet pool (physics group)
+    this.bullets = this.physics.add.group({
+      defaultKey: '__bullet__',
+      maxSize: 40,
+      runChildUpdate: true
+    });
+
+    // Muzzle flash sprite
+    this.muzzleFlash = this.add.rectangle(0, 0, 10, 10, 0xffdd44, 0).setDepth(500);
+
+    // Reload text (world-space, follows player)
+    this.reloadText = this.add.text(0, 0, '', {
+      fontSize: '11px', color: '#ffcc00', fontFamily: 'Courier New',
+      stroke: '#000', strokeThickness: 3
+    }).setOrigin(0.5).setDepth(500);
+
+    // Strafe-lock indicator (world-space, follows player)
+    this.strafeText = this.add.text(0, 0, '', {
+      fontSize: '10px', color: '#66ddff', fontFamily: 'Courier New',
+      stroke: '#000', strokeThickness: 3
+    }).setOrigin(0.5).setDepth(500);
+
+    // Aim arrow showing locked fire direction
+    this.aimArrow = this.add.triangle(0, 0, 0, 0, 8, 4, 0, 8, 0x66ddff, 0.9)
+      .setDepth(499).setVisible(false);
+
+    // Player name tag
+    this.playerLabel = this.add.text(0, 0, '*TheJames', {
+      fontSize: '10px', color: '#ff6666',
+      fontFamily: 'Courier New',
+      stroke: '#000', strokeThickness: 2
+    }).setOrigin(0.5, 1).setDepth(200);
+
+    // Player HP bar (above name)
+    this.playerHPBg = this.add.rectangle(0, 0, 32, 4, 0x111111).setDepth(199);
+    this.playerHPFill = this.add.rectangle(0, 0, 30, 3, 0xff4444).setDepth(200);
+
+    // Slight vignette / atmosphere
+    const vignette = this.add.graphics();
+    vignette.setScrollFactor(0);
+    vignette.setDepth(300);
+    vignette.setAlpha(0.12);
+    vignette.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 0.8, 0.8, 0, 0);
+    vignette.fillRect(0, 0, this.scale.width, 60);
+    vignette.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 0, 0, 0.8, 0.8);
+    vignette.fillRect(0, this.scale.height - 60, this.scale.width, 60);
+
+    // Click to interact
+    this.input.on('pointerdown', (ptr) => this.handleClick(ptr));
+
+    // Simulated world NPCs
+    this.worldNPCs = [];
+    this.spawnWorldNPCs();
+
+    console.log('Game started! Player at', PLAYER_START_X, PLAYER_START_Y);
+
+    // Announce
+    if (window.addChat) {
+      setTimeout(() => window.addChat('[System] Welcome to Atrius City, *TheJames!', 'system'), 500);
+    }
+  }
+
+  createPlayer(x, y) {
+    const key = 'player_canvas';
+    this.playerTex = this.textures.exists(key)
+      ? this.textures.get(key)
+      : this.textures.createCanvas(key, 28, 28);
+
+    // Slot rectangles [x, y, w, h] on the 28x28 player canvas where each
+    // customization layer is drawn (object-fit: contain into the slot).
+    this.custSlots = {
+      bodies:  [1, 9, 26, 19],
+      heads:   [7, 1, 12, 10],
+      glasses: [7, 5, 12, 4],
+      hats:    [3, 0, 22, 9],
+    };
+
+    // Load saved choices and paint the sprite (defaults until any are chosen)
+    this.customization = this.loadCustomization();
+    this.applyCustomization();
+
+    const player = this.physics.add.sprite(x, y, key);
+    player.setCollideWorldBounds(true);
+    player.setDepth(100);
+    player.setSize(14, 12);
+    player.setOffset(7, 16);
+
+    // Expose customization controls to the DOM UI (press C)
+    window.setCustomizationInGame = (category, filename) => this.setCustomization(category, filename);
+    window.getCustomization = () => Object.assign({}, this.customization);
+
+    // If saved choices reference uploaded items, load them then repaint
+    this.preloadSavedCustomItems();
+    return player;
+  }
+
+  // ---- Character customization ----
+
+  loadCustomization() {
+    const def = { bodies: 'Default', heads: 'Default', hats: 'None', glasses: 'None' };
+    try {
+      const saved = JSON.parse(localStorage.getItem('hi_customization') || '{}');
+      return Object.assign(def, saved);
+    } catch (e) {
+      return def;
+    }
+  }
+
+  saveCustomization() {
+    try { localStorage.setItem('hi_customization', JSON.stringify(this.customization)); } catch (e) {}
+  }
+
+  itemKey(category, filename) { return 'item_' + category + '_' + filename; }
+
+  hasCustom(category, val) {
+    if (!val || val === 'Default' || val === 'None') return false;
+    return this.textures.exists(this.itemKey(category, val));
+  }
+
+  applyCustomization() {
+    if (!this.playerTex) return;
+    const ctx = this.playerTex.context;
+    const c = this.customization;
+    ctx.clearRect(0, 0, 28, 28);
+    ctx.imageSmoothingEnabled = false;
+
+    this.drawShadow(ctx);
+
+    if (this.hasCustom('bodies', c.bodies)) this.drawContain(ctx, 'bodies', c.bodies, this.custSlots.bodies);
+    else this.drawDefaultBody(ctx);
+
+    if (this.hasCustom('heads', c.heads)) this.drawContain(ctx, 'heads', c.heads, this.custSlots.heads);
+    else this.drawDefaultHead(ctx);
+
+    // Accessories overlay on top of the head
+    if (this.hasCustom('glasses', c.glasses)) this.drawContain(ctx, 'glasses', c.glasses, this.custSlots.glasses, false);
+    if (this.hasCustom('hats', c.hats)) this.drawContain(ctx, 'hats', c.hats, this.custSlots.hats, true);
+
+    this.playerTex.refresh();
+  }
+
+  drawContain(ctx, category, filename, slot, bottomAnchored) {
+    const tex = this.textures.get(this.itemKey(category, filename));
+    const img = tex && tex.getSourceImage ? tex.getSourceImage() : null;
+    if (!img || !img.width) return;
+    const [sx, sy, sw, sh] = slot;
+    const scale = Math.min(sw / img.width, sh / img.height);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    const dx = sx + (sw - w) / 2;
+    const dy = bottomAnchored ? (sy + sh - h) : (sy + (sh - h) / 2);
+    ctx.drawImage(img, dx, dy, w, h);
+  }
+
+  drawShadow(ctx) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(13, 26, 7, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawDefaultBody(ctx) {
+    ctx.fillStyle = '#1a1a33'; ctx.fillRect(6, 18, 5, 8); ctx.fillRect(13, 18, 5, 8); // legs
+    ctx.fillStyle = '#111111'; ctx.fillRect(5, 25, 7, 3); ctx.fillRect(12, 25, 7, 3); // shoes
+    ctx.fillStyle = '#1e1e3e'; ctx.fillRect(4, 10, 18, 10);                            // jacket
+    ctx.fillStyle = '#2a2a55'; ctx.fillRect(11, 10, 3, 10);                            // jacket detail
+    ctx.fillStyle = '#1e1e3e'; ctx.fillRect(1, 10, 5, 8); ctx.fillRect(19, 10, 5, 8); // arms
+    ctx.fillStyle = '#333344'; ctx.fillRect(20, 14, 8, 3);                             // gun
+    ctx.fillStyle = '#222233'; ctx.fillRect(26, 12, 2, 7);
+    ctx.fillStyle = '#cc9966'; ctx.fillRect(10, 7, 6, 5);                              // neck
+  }
+
+  drawDefaultHead(ctx) {
+    ctx.fillStyle = '#cc9966'; ctx.fillRect(7, 1, 12, 10);                             // head
+    ctx.fillStyle = '#1a0a00'; ctx.fillRect(7, 1, 12, 5);                              // hair
+    ctx.fillStyle = '#111111'; ctx.fillRect(9, 6, 2, 2); ctx.fillRect(15, 6, 2, 2);   // eyes
+    ctx.fillStyle = '#cc9966'; ctx.fillRect(6, 5, 2, 4); ctx.fillRect(18, 5, 2, 4);   // ears
+  }
+
+  ensureItemsLoaded(items, cb) {
+    const toLoad = items.filter(it =>
+      it.filename && it.filename !== 'Default' && it.filename !== 'None' &&
+      !this.textures.exists(this.itemKey(it.category, it.filename))
+    );
+    if (toLoad.length === 0) { if (cb) cb(); return; }
+    toLoad.forEach(it => {
+      this.load.image(this.itemKey(it.category, it.filename),
+        'items/' + it.category + '/' + encodeURIComponent(it.filename));
+    });
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => { if (cb) cb(); });
+    this.load.start();
+  }
+
+  preloadSavedCustomItems() {
+    const c = this.customization;
+    this.ensureItemsLoaded([
+      { category: 'bodies', filename: c.bodies },
+      { category: 'heads', filename: c.heads },
+      { category: 'hats', filename: c.hats },
+      { category: 'glasses', filename: c.glasses },
+    ], () => this.applyCustomization());
+  }
+
+  setCustomization(category, filename) {
+    if (!this.custSlots[category]) return;
+    this.customization[category] = filename;
+    this.saveCustomization();
+    this.ensureItemsLoaded([{ category, filename }], () => this.applyCustomization());
+  }
+
+  spawnWorldNPCs() {
+    // Spawn some wandering NPCs near the player
+    const npcData = [
+      { name: 'BlueMelon', x: PLAYER_START_X + 120, y: PLAYER_START_Y + 60, color: 0xff88ff },
+      { name: 'DarkPro', x: PLAYER_START_X - 80, y: PLAYER_START_Y - 40, color: 0x88aaff },
+      { name: 'Alfonso', x: PLAYER_START_X + 200, y: PLAYER_START_Y - 80, color: 0xdddddd },
+      { name: 'GodlyDanny', x: PLAYER_START_X - 150, y: PLAYER_START_Y + 100, color: 0xffaaaa },
+    ];
+
+    npcData.forEach(d => {
+      const npc = this.createSimpleNPC(d.x, d.y, d.name, d.color);
+      this.worldNPCs.push(npc);
+    });
+  }
+
+  createSimpleNPC(x, y, name, color) {
+    const key = '__npc_' + name + '__';
+    if (!this.textures.exists(key)) {
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      // Shadow
+      g.fillStyle(0x000000, 0.25);
+      g.fillEllipse(12, 25, 12, 4);
+      // Legs
+      g.fillStyle(color & 0x555555, 1);
+      g.fillRect(6, 17, 5, 8);
+      g.fillRect(13, 17, 5, 8);
+      // Body
+      g.fillStyle(color, 1);
+      g.fillRect(4, 9, 16, 10);
+      // Head
+      g.fillStyle(0xcc9966, 1);
+      g.fillRect(7, 1, 10, 10);
+      // Hair
+      const hairColor = [0x330000, 0x1a0a00, 0x222222, 0x553300][Math.floor(Math.random()*4)];
+      g.fillStyle(hairColor, 1);
+      g.fillRect(7, 1, 10, 4);
+      // Eyes
+      g.fillStyle(0x111111, 1);
+      g.fillRect(9, 5, 2, 2);
+      g.fillRect(15, 5, 2, 2);
+      g.generateTexture(key, 24, 28);
+      g.destroy();
+    }
+
+    const sprite = this.physics.add.sprite(x, y, key);
+    sprite.setDepth(100);
+    sprite.setSize(12, 10);
+    sprite.setOffset(6, 18);
+    sprite.setCollideWorldBounds(true);
+
+    const label = this.add.text(x, y - 18, name, {
+      fontSize: '9px', color: '#ffffff', fontFamily: 'Courier New',
+      stroke: '#000', strokeThickness: 2
+    }).setOrigin(0.5, 1).setDepth(200);
+
+    // Wander behavior
+    sprite._wanderTimer = Math.random() * 2000;
+    sprite._label = label;
+    sprite._name = name;
+    sprite._chatTimer = Math.random() * 8000 + 4000;
+
+    return sprite;
+  }
+
+  handleClick(ptr) {
+    // With a gun equipped, clicking the screen shoots toward the clicked point
+    if (!this.gun || !this.player) return;
+    const dx = ptr.worldX - this.player.x;
+    const dy = ptr.worldY - this.player.y;
+    if (dx === 0 && dy === 0) return;
+
+    // Face the nearest cardinal direction so the sprite/aim indicator matches
+    if (!this.strafeLock) {
+      if (Math.abs(dx) > Math.abs(dy)) this.facingDir = dx > 0 ? 'right' : 'left';
+      else this.facingDir = dy > 0 ? 'down' : 'up';
+    }
+
+    this.fireBullet(this.time.now, { x: dx, y: dy });
+  }
+
+  fireBullet(time, aimDir) {
+    if (this.isReloading) return;
+    if (this.gun.ammo <= 0) {
+      // Auto-trigger reload when empty
+      this.startReload();
+      return;
+    }
+    if (time - this.lastShot < this.gun.fireRate) return;
+    this.lastShot = time;
+    this.gun.ammo--;
+
+    // Direction vector: explicit aim (mouse/touch click) or current facing
+    let dx, dy, ox, oy, angleDeg;
+    if (aimDir) {
+      const len = Math.hypot(aimDir.x, aimDir.y) || 1;
+      dx = aimDir.x / len;
+      dy = aimDir.y / len;
+      angleDeg = Phaser.Math.RadToDeg(Math.atan2(dy, dx));
+      ox = dx * 18;
+      oy = dy * 18 + 2;
+    } else {
+      const dirs = { right:[1,0], left:[-1,0], up:[0,-1], down:[0,1] };
+      [dx, dy] = dirs[this.facingDir] || [1, 0];
+      const offsets = { right:[18,2], left:[-18,2], up:[0,-18], down:[0,18] };
+      [ox, oy] = offsets[this.facingDir] || [18, 0];
+      angleDeg = this.facingDir === 'right' ? 0 : this.facingDir === 'left' ? 180 :
+                 this.facingDir === 'up' ? -90 : 90;
+    }
+    const bx = this.player.x + ox;
+    const by = this.player.y + oy;
+
+    // Create bullet graphic if needed
+    if (!this.textures.exists('__bullet__')) {
+      const g = this.make.graphics({ x:0, y:0, add:false });
+      g.fillStyle(0xffee88, 1);
+      g.fillRect(0, 0, 6, 3);
+      g.generateTexture('__bullet__', 6, 3);
+      g.destroy();
+    }
+
+    // Get bullet from pool
+    const bullet = this.bullets.get(bx, by, '__bullet__');
+    if (!bullet) return;
+    bullet.setActive(true).setVisible(true).setDepth(400);
+    bullet.setAngle(angleDeg);
+
+    const speed = 550;
+    bullet.body.reset(bx, by);
+    bullet.setVelocity(dx * speed, dy * speed);
+    bullet._distLeft = 380; // max travel distance in pixels
+
+    // Gunshot sound
+    this.playGunshot();
+
+    // Bullet tracer trail
+    this.spawnTracer(bx, by, dx, dy);
+
+    // Ejected shell casing
+    this.spawnShell(this.player.x, this.player.y + 2);
+
+    // Enhanced muzzle flash (bright rectangle + glow burst)
+    this.muzzleFlash.setPosition(bx + dx * 8, by + dy * 8);
+    this.muzzleFlash.setFillStyle(0xffffaa);
+    this.muzzleFlash.setAlpha(1);
+    this.muzzleFlash.setSize(16 + Math.random() * 10, 12 + Math.random() * 8);
+    this.tweens.add({ targets: this.muzzleFlash, alpha: 0, duration: 90 });
+    const glow = this.add.circle(bx + dx * 8, by + dy * 8, 9, 0xffdd66, 0.7).setDepth(499);
+    this.tweens.add({ targets: glow, scale: 2.2, alpha: 0, duration: 110, onComplete: () => glow.destroy() });
+
+    // Camera shake
+    this.cameras.main.shake(40, 0.003);
+
+    // Hit-scan: find the NEAREST in-line NPC (bullet does not penetrate)
+    let target = null;
+    let nearestHitDist = Infinity;
+    this.worldNPCs.forEach(npc => {
+      const vx = npc.x - bx, vy = npc.y - by;
+      const dist = Math.hypot(vx, vy);
+      if (dist < 1 || dist > 350 || dist >= nearestHitDist) return;
+      const along = vx * dx + vy * dy;          // projection onto aim ray (in front if > 0)
+      const perp = Math.abs(vx * dy - vy * dx); // perpendicular distance from the aim line
+      if (along > 0 && perp < 20) {
+        nearestHitDist = dist;
+        target = npc;
+      }
+    });
+
+    // Apply damage to the single nearest target only
+    if (target) {
+      const npc = target;
+      const dmg = this.gun.damage + Math.floor(Math.random() * 8);
+      if (!npc._hp) npc._hp = 60 + Math.floor(Math.random()*40);
+      npc._hp -= dmg;
+      this.showDamage(npc.x, npc.y - 10, '-' + dmg, '#ff4444');
+      if (npc._hp <= 0) {
+        if (window.addKillFeed) window.addKillFeed('*TheJames killed ' + npc._name);
+        if (window.addChat) window.addChat('[World] ' + npc._name + ': ugh...', 'kill');
+        const reward = Math.floor(Math.random() * 200 + 100);
+        this.playerMoney += reward;
+        if (window.addChat) window.addChat(`[System] +$${reward} kill reward`, 'system');
+        // Respawn NPC
+        npc._hp = 60 + Math.floor(Math.random()*40);
+        npc.setPosition(
+          this.player.x + (Math.random()-0.5) * 600,
+          this.player.y + (Math.random()-0.5) * 400
+        );
+      }
+      // Shorten bullet travel so it visually stops & ricochets at the target it hit
+      bullet._distLeft = Math.min(bullet._distLeft, nearestHitDist);
+    }
+  }
+
+  equipWeapon(i) {
+    if (i < 0 || i >= this.weapons.length) return;
+    this.equippedIndex = i;
+    this.gun = this.weapons[i];
+    // Cancel any in-progress reload when switching weapons
+    this.isReloading = false;
+    if (this.reloadText) this.reloadText.setText('');
+    this.updateHUD();
+    if (window.markEquippedWeapon) window.markEquippedWeapon(i);
+    if (window.addChat) {
+      const modeLabel = this.gun.mode === 'auto' ? 'Auto' : 'Single';
+      window.addChat('[System] Equipped ' + this.gun.name + ' (' + modeLabel + ' fire)', 'system');
+    }
+  }
+
+  startReload() {
+    if (this.isReloading || this.gun.ammo === this.gun.maxAmmo) return;
+    this.isReloading = true;
+    this.reloadTimer = this.reloadDuration;
+    if (window.addChat) window.addChat('[System] Reloading ' + this.gun.name + '...', 'system');
+    this.cameras.main.shake(80, 0.002);
+  }
+
+  showDamage(x, y, text, color) {
+    const t = this.add.text(x, y, text, {
+      fontSize: '13px', color: color || '#ff4444',
+      fontFamily: 'Courier New', fontStyle: 'bold',
+      stroke: '#000', strokeThickness: 3
+    }).setOrigin(0.5).setDepth(600);
+    this.tweens.add({
+      targets: t, y: y - 40, alpha: 0, duration: 900,
+      ease: 'Power2', onComplete: () => t.destroy()
+    });
+  }
+
+  // --- AUDIO ---
+  initAudio() {
+    if (this.audioCtx) {
+      if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+      return;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.audioCtx = new AC();
+    } catch (e) { this.audioCtx = null; }
+  }
+
+  playGunshot() {
+    const ctx = this.audioCtx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Noise crack
+    const len = Math.floor(ctx.sampleRate * 0.12);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.3, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    noise.connect(lp); lp.connect(ng); ng.connect(ctx.destination);
+    noise.start(now); noise.stop(now + 0.12);
+    // Low thump
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(130, now);
+    osc.frequency.exponentialRampToValueAtTime(45, now + 0.1);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.25, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(og); og.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.1);
+  }
+
+  playRicochet() {
+    const ctx = this.audioCtx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const f = 1700 + Math.random() * 1400;
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.35, now + 0.18);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.2);
+  }
+
+  // --- VISUAL FX ---
+  spawnRicochet(x, y) {
+    const colors = [0xffee88, 0xffaa33, 0xffffff];
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 6 + Math.random() * 16;
+      const spark = this.add.rectangle(x, y, 3, 1,
+        colors[Math.floor(Math.random() * colors.length)]).setDepth(450);
+      spark.setAngle(Phaser.Math.RadToDeg(angle));
+      this.tweens.add({
+        targets: spark,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist,
+        alpha: 0,
+        duration: 160 + Math.random() * 140,
+        ease: 'Power2',
+        onComplete: () => spark.destroy()
+      });
+    }
+    const flash = this.add.circle(x, y, 5, 0xffffaa, 0.85).setDepth(449);
+    this.tweens.add({
+      targets: flash, scale: 1.9, alpha: 0, duration: 150,
+      onComplete: () => flash.destroy()
+    });
+    this.playRicochet();
+  }
+
+  spawnShell(x, y) {
+    if (!this.textures.exists('__shell__')) {
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      g.fillStyle(0xddaa33, 1);
+      g.fillRect(0, 0, 3, 2);
+      g.generateTexture('__shell__', 3, 2);
+      g.destroy();
+    }
+    const shell = this.add.image(x, y, '__shell__').setDepth(95);
+    const ejectAngle = Math.random() * Math.PI * 2;
+    const ex = x + Math.cos(ejectAngle) * (8 + Math.random() * 8);
+    const ey = y + 5 + Math.random() * 6;
+    this.tweens.add({
+      targets: shell, x: ex, y: ey, angle: Math.random() * 360,
+      duration: 320, ease: 'Quad.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: shell, alpha: 0, duration: 700, delay: 500,
+          onComplete: () => shell.destroy()
+        });
+      }
+    });
+  }
+
+  spawnTracer(bx, by, dx, dy) {
+    const len = 200;
+    const tracer = this.add.rectangle(
+      bx + dx * len / 2, by + dy * len / 2,
+      len, 2, 0xffff99, 0.55
+    ).setDepth(399);
+    tracer.setAngle(Phaser.Math.RadToDeg(Math.atan2(dy, dx)));
+    this.tweens.add({
+      targets: tracer, alpha: 0, duration: 110,
+      onComplete: () => tracer.destroy()
+    });
+  }
+
+  update(time, delta) {
+    if (!this.player || !this.cursors) return;
+
+    // --- STRAFE LOCK: hold S to freeze aim while moving ---
+    this.strafeLock = this.keyS.isDown;
+    const lock = this.strafeLock;
+
+    // --- MOVEMENT: Arrow keys only ---
+    const sprint = this.keyShift.isDown || this.cursors.shift?.isDown;
+    const speed = sprint ? 240 : 130;
+    let vx = 0, vy = 0;
+
+    let kbMove = false;
+    if (this.cursors.left.isDown)       { vx = -speed; kbMove = true; if (!lock) this.facingDir = 'left'; }
+    else if (this.cursors.right.isDown) { vx =  speed; kbMove = true; if (!lock) this.facingDir = 'right'; }
+    if (this.cursors.up.isDown)         { vy = -speed; kbMove = true; if (!lock && !this.cursors.left.isDown && !this.cursors.right.isDown) this.facingDir = 'up'; }
+    else if (this.cursors.down.isDown)  { vy =  speed; kbMove = true; if (!lock && !this.cursors.left.isDown && !this.cursors.right.isDown) this.facingDir = 'down'; }
+
+    // Normalize diagonal (keyboard 8-direction)
+    if (kbMove && vx !== 0 && vy !== 0) { vx *= 0.707; vy *= 0.707; }
+
+    // --- MOBILE JOYSTICK: analog movement when keyboard isn't driving ---
+    if (!kbMove) {
+      const mm = window.mobileMove;
+      if (mm && (Math.abs(mm.x) > 0.18 || Math.abs(mm.y) > 0.18)) {
+        vx = mm.x * speed;
+        vy = mm.y * speed;
+        if (!lock) {
+          if (Math.abs(mm.x) > Math.abs(mm.y)) this.facingDir = mm.x > 0 ? 'right' : 'left';
+          else this.facingDir = mm.y > 0 ? 'down' : 'up';
+        }
+      }
+    }
+
+    this.player.setVelocity(vx, vy);
+
+    // When strafe-locked, sprite faces the locked aim direction; otherwise follows movement
+    if (lock) {
+      if (this.facingDir === 'left') this.player.setFlipX(true);
+      else if (this.facingDir === 'right') this.player.setFlipX(false);
+    } else {
+      if (vx < 0) this.player.setFlipX(true);
+      else if (vx > 0) this.player.setFlipX(false);
+    }
+
+    // Walking bob animation
+    const moving = vx !== 0 || vy !== 0;
+    if (moving) {
+      this.moveAnimTimer += delta;
+      if (this.moveAnimTimer > 120) {
+        this.moveAnimTimer = 0;
+        this.moveFrame = (this.moveFrame + 1) % 4;
+      }
+    }
+
+    // --- SHOOT: D key — auto weapons fire while held, single-fire once per press ---
+    if (this.gun.mode === 'single') {
+      if (Phaser.Input.Keyboard.JustDown(this.keyD)) this.fireBullet(time);
+    } else if (this.keyD.isDown) {
+      this.fireBullet(time);
+    }
+
+    // --- RELOAD: A key (just pressed) ---
+    if (Phaser.Input.Keyboard.JustDown(this.keyA)) {
+      this.startReload();
+    }
+
+    // --- RELOAD TIMER ---
+    if (this.isReloading) {
+      this.reloadTimer -= delta;
+      const prog = 1 - (this.reloadTimer / this.reloadDuration);
+      this.reloadText.setText('RELOADING ' + Math.floor(prog * 100) + '%');
+      this.reloadText.setPosition(this.player.x, this.player.y - 38);
+      if (this.reloadTimer <= 0) {
+        this.isReloading = false;
+        this.gun.ammo = this.gun.maxAmmo;
+        this.reloadText.setText('');
+        this.showDamage(this.player.x, this.player.y - 45, 'RELOADED!', '#44ff44');
+      }
+    } else {
+      this.reloadText.setText('');
+    }
+
+    // --- BULLETS: advance & ricochet when they land ---
+    this.bullets.getChildren().forEach(b => {
+      if (!b.active) return;
+      const spd = Math.sqrt(b.body.velocity.x**2 + b.body.velocity.y**2);
+      b._distLeft -= spd * (delta / 1000);
+      if (b._distLeft <= 0) {
+        this.spawnRicochet(b.x, b.y);
+        b.setActive(false).setVisible(false);
+        b.body.reset(0, 0);
+      }
+    });
+
+    // --- STRAFE INDICATOR ---
+    if (lock) {
+      this.strafeText.setText('\u{1F512} STRAFE');
+      this.strafeText.setPosition(this.player.x, this.player.y - 50);
+      // Aim arrow pointing in locked direction
+      const arrowAng = { right: 0, down: 90, left: 180, up: 270 }[this.facingDir] || 0;
+      const off = { right:[20,0], left:[-20,0], up:[0,-22], down:[0,22] }[this.facingDir] || [20,0];
+      this.aimArrow.setVisible(true);
+      this.aimArrow.setAngle(arrowAng);
+      this.aimArrow.setPosition(this.player.x + off[0], this.player.y + off[1]);
+      this.aimArrow.setDepth(this.player.depth + 3);
+    } else {
+      this.strafeText.setText('');
+      this.aimArrow.setVisible(false);
+    }
+
+    // Player depth (y-sort)
+    this.player.setDepth(Math.floor(this.player.y / 2) + 10);
+
+    // Update player UI elements
+    const px = this.player.x, py = this.player.y;
+    if (this.playerLabel) {
+      this.playerLabel.setPosition(px, py - 18);
+      this.playerLabel.setDepth(this.player.depth + 2);
+    }
+    if (this.playerHPBg) {
+      this.playerHPBg.setPosition(px, py - 26);
+      this.playerHPBg.setDepth(this.player.depth + 1);
+    }
+    if (this.playerHPFill) {
+      const hpPct = this.playerHP / this.playerMaxHP;
+      this.playerHPFill.width = 30 * hpPct;
+      this.playerHPFill.setPosition(px - 15 + (15 * hpPct), py - 26);
+      this.playerHPFill.setDepth(this.player.depth + 2);
+    }
+
+    // Update world NPCs wander
+    this.worldNPCs.forEach(npc => {
+      npc._wanderTimer -= delta;
+      if (npc._wanderTimer <= 0) {
+        npc._wanderTimer = 1500 + Math.random() * 3000;
+        if (Math.random() < 0.4) {
+          const angle = Math.random() * Math.PI * 2;
+          const spd = 40 + Math.random() * 30;
+          npc.setVelocity(Math.cos(angle) * spd, Math.sin(angle) * spd);
+          if (Math.cos(angle) < 0) npc.setFlipX(true);
+          else npc.setFlipX(false);
+        } else {
+          npc.setVelocity(0, 0);
+        }
+      }
+      if (npc._label) {
+        npc._label.setPosition(npc.x, npc.y - 18);
+        npc._label.setDepth(npc.depth + 2);
+      }
+
+      // NPC chat
+      npc._chatTimer -= delta;
+      if (npc._chatTimer <= 0) {
+        npc._chatTimer = 6000 + Math.random() * 12000;
+        const msgs = ['lol', 'gg', 'nice shot', 'anyone selling?', 'meet at PD', 'I\'m broke', 'lag...', 'let\'s roll'];
+        if (Math.random() < 0.25 && window.addChat) {
+          window.addChat('[World] ' + npc._name + ': ' + msgs[Math.floor(Math.random()*msgs.length)], 'world');
+        }
+      }
+    });
+
+    // Auto-regen HP
+    this.lastAutoHP += delta;
+    if (this.lastAutoHP > 3000) {
+      this.lastAutoHP = 0;
+      if (this.playerHP < this.playerMaxHP) {
+        this.playerHP = Math.min(this.playerMaxHP, this.playerHP + 1);
+      }
+    }
+
+    // Minimap update
+    this.lastMinimap += delta;
+    if (this.lastMinimap > 300 && window.updateMinimap) {
+      this.lastMinimap = 0;
+      const worldW = MAP_WIDTH_TILES * TILE_SIZE * ZOOM;
+      const worldH = MAP_HEIGHT_TILES * TILE_SIZE * ZOOM;
+      window.updateMinimap(this.player.x, this.player.y, worldW, worldH);
+    }
+
+    // Update HUD elements
+    this.updateHUD();
+
+    // Random events
+    if (Math.random() < 0.00015) this.doRandomEvent();
+  }
+
+  updateHUD() {
+    const hpPct = (this.playerHP / this.playerMaxHP * 100).toFixed(0);
+    const arPct = (this.playerArmor / this.playerMaxArmor * 100).toFixed(0);
+    const el = (id) => document.getElementById(id);
+    if (el('hp-bar')) el('hp-bar').style.width = hpPct + '%';
+    if (el('armor-bar')) el('armor-bar').style.width = arPct + '%';
+    if (el('hp-text')) el('hp-text').textContent = this.playerHP + '/' + this.playerMaxHP;
+    if (el('armor-text')) el('armor-text').textContent = this.playerArmor + '/' + this.playerMaxArmor;
+    if (el('money-val')) el('money-val').textContent = this.playerMoney.toLocaleString();
+    // Weapon name + icon (use the weapon's image if it has one, else its emoji)
+    if (el('weapon-name')) {
+      const wi = el('weapon-icon');
+      if (this.gun.image) {
+        if (wi) {
+          if (wi.getAttribute('src') !== this.gun.image) wi.src = this.gun.image;
+          wi.style.display = 'inline-block';
+        }
+        el('weapon-name').textContent = this.gun.name;
+      } else {
+        if (wi) wi.style.display = 'none';
+        el('weapon-name').textContent = this.gun.icon + ' ' + this.gun.name;
+      }
+    }
+    // Ammo display
+    if (el('weapon-ammo')) {
+      const reloading = this.isReloading;
+      el('weapon-ammo').textContent = reloading
+        ? 'RELOADING...'
+        : this.gun.ammo + ' / ' + this.gun.maxAmmo;
+      el('weapon-ammo').style.color = this.gun.ammo === 0 ? '#ff4444'
+        : this.gun.ammo <= 10 ? '#ffcc00' : '#ffee88';
+    }
+  }
+
+  doRandomEvent() {
+    const events = [
+      () => {
+        if (window.addKillFeed) window.addKillFeed('DarkPro killed BlueMelon');
+      },
+      () => {
+        const g = Math.floor(Math.random()*200+50);
+        this.playerMoney += g;
+        if (window.addChat) window.addChat(`[System] Found $${g}!`, 'system');
+      },
+      () => {
+        const dmg = Math.floor(Math.random()*10+3);
+        this.playerHP = Math.max(1, this.playerHP - dmg);
+        if (window.addChat) window.addChat('[World] death_striker: got em!', 'kill');
+        if (window.addKillFeed) window.addKillFeed(`death_striker shot *TheJames for -${dmg}`);
+      }
+    ];
+    events[Math.floor(Math.random()*events.length)]();
+  }
+}
+
+// Create game
+const config = {
+  type: Phaser.AUTO,
+  parent: 'phaser-game',
+  width: window.innerWidth,
+  height: window.innerHeight,
+  backgroundColor: '#050510',
+  physics: {
+    default: 'arcade',
+    arcade: { gravity: { y: 0 }, debug: false }
+  },
+  scene: [BootScene, PreloadScene, GameScene],
+  render: { pixelArt: true, antialias: false }
+};
+
+window.addEventListener('resize', () => {
+  if (window.gameInstance) {
+    window.gameInstance.scale.resize(window.innerWidth, window.innerHeight);
+  }
+});
+
+window.gameInstance = new Phaser.Game(config);
+
+})();

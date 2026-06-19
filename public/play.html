@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homeland Invasion - Atrius City</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; }
+#game-container { position: relative; width: 100vw; height: 100vh; }
+canvas { display: block; }
+
+#hud {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* TOP LEFT - Player Stats */
+#player-stats {
+  position: absolute;
+  top: 4px; left: 4px;
+  background: rgba(10,10,40,0.92);
+  border: 2px solid #4488cc;
+  border-radius: 3px;
+  padding: 4px 6px;
+  min-width: 200px;
+  color: #fff;
+  font-size: 11px;
+  pointer-events: auto;
+}
+#player-portrait {
+  width: 40px; height: 40px;
+  border: 2px solid #ff4444;
+  background: #222;
+  float: left;
+  margin-right: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+.stat-bars { overflow: hidden; }
+.bar-row { display: flex; align-items: center; margin: 1px 0; gap: 3px; }
+.bar-label { width: 12px; font-size: 9px; color: #aaa; }
+.bar-bg { height: 8px; background: #222; border: 1px solid #555; flex: 1; border-radius: 1px; }
+.bar-fill { height: 100%; border-radius: 1px; }
+.bar-hp { background: linear-gradient(90deg, #cc2222, #ff4444); }
+.bar-armor { background: linear-gradient(90deg, #2244cc, #4488ff); }
+.bar-exp { background: linear-gradient(90deg, #226622, #44cc44); }
+#player-money { color: #44cc44; font-size: 11px; margin-top: 2px; clear: both; }
+#player-level {
+  position: absolute;
+  top: 4px; left: 215px;
+  background: rgba(10,10,40,0.92);
+  border: 2px solid #4488cc;
+  border-radius: 3px;
+  padding: 2px 8px;
+  color: #00ffff;
+  font-size: 12px;
+  font-weight: bold;
+  pointer-events: auto;
+}
+#player-weapon {
+  position: absolute;
+  top: 28px; left: 215px;
+  background: rgba(10,10,40,0.85);
+  border: 1px solid #4488cc;
+  border-radius: 2px;
+  padding: 2px 6px;
+  color: #ffcc44;
+  font-size: 10px;
+  pointer-events: auto;
+}
+#hide-menu-btn {
+  position: absolute;
+  top: 4px; left: 300px;
+  background: linear-gradient(180deg, #2255aa 0%, #112244 100%);
+  border: 1px solid #4488cc;
+  border-radius: 2px;
+  padding: 3px 8px;
+  color: #aaccff;
+  font-size: 11px;
+  font-weight: bold;
+  cursor: pointer;
+  user-select: none;
+  pointer-events: auto;
+  z-index: 30;
+}
+#hide-menu-btn:hover { background: linear-gradient(180deg, #3366cc 0%, #224466 100%); color: #fff; }
+#hide-menu-btn:active { background: #112244; }
+
+/* SIDE MENU BUTTONS */
+#side-menu {
+  position: absolute;
+  top: 120px; left: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: auto;
+}
+.menu-btn {
+  background: linear-gradient(180deg, #2255aa 0%, #112244 100%);
+  border: 1px solid #4488cc;
+  color: #aaccff;
+  font-size: 10px;
+  padding: 3px 8px;
+  cursor: pointer;
+  border-radius: 2px;
+  text-align: center;
+  width: 90px;
+  user-select: none;
+}
+.menu-btn:hover { background: linear-gradient(180deg, #3366cc 0%, #224466 100%); color: #fff; }
+.menu-btn:active { background: #112244; }
+
+/* MINIMAP / GPS */
+#minimap {
+  position: absolute;
+  bottom: 40px; left: 4px;
+  width: 100px; height: 80px;
+  background: rgba(10,20,10,0.9);
+  border: 2px solid #44cc44;
+  border-radius: 3px;
+  pointer-events: auto;
+  overflow: hidden;
+}
+#minimap canvas { width: 100%; height: 100%; }
+#minimap-label {
+  position: absolute;
+  top: 2px; left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  color: #44cc44;
+  background: rgba(0,0,0,0.5);
+  padding: 0 2px;
+  pointer-events: none;
+}
+
+/* CHAT WINDOW */
+#chat-window {
+  position: absolute;
+  bottom: 40px; right: 4px;
+  width: 260px;
+  background: rgba(10,10,40,0.92);
+  border: 2px solid #4488cc;
+  border-radius: 3px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+}
+#chat-title {
+  background: linear-gradient(90deg, #2255aa, #113366);
+  color: #aaccff;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-bottom: 1px solid #4488cc;
+  display: flex;
+  justify-content: space-between;
+}
+#chat-messages {
+  height: 100px;
+  overflow-y: auto;
+  padding: 3px 5px;
+  font-size: 10px;
+  line-height: 1.3;
+}
+#chat-messages::-webkit-scrollbar { width: 4px; }
+#chat-messages::-webkit-scrollbar-track { background: #111; }
+#chat-messages::-webkit-scrollbar-thumb { background: #4488cc; }
+.chat-msg { margin: 1px 0; }
+.chat-msg.world { color: #44cc44; }
+.chat-msg.clan { color: #4488ff; }
+.chat-msg.kill { color: #ff4444; }
+.chat-msg.system { color: #ffcc44; }
+#chat-input-row {
+  display: flex;
+  border-top: 1px solid #4488cc;
+  padding: 2px;
+  gap: 2px;
+}
+#chat-input {
+  flex: 1;
+  background: #111;
+  border: 1px solid #4488cc;
+  color: #fff;
+  font-size: 10px;
+  padding: 2px 4px;
+  border-radius: 1px;
+  outline: none;
+}
+#chat-send {
+  background: #2255aa;
+  border: 1px solid #4488cc;
+  color: #fff;
+  font-size: 9px;
+  padding: 2px 5px;
+  cursor: pointer;
+  border-radius: 1px;
+}
+#chat-tabs {
+  display: flex;
+  background: #111;
+  border-top: 1px solid #4488cc;
+}
+.chat-tab {
+  flex: 1;
+  text-align: center;
+  font-size: 9px;
+  padding: 2px;
+  color: #7799bb;
+  cursor: pointer;
+  border-right: 1px solid #4488cc;
+}
+.chat-tab:last-child { border-right: none; }
+.chat-tab.active { background: #2255aa; color: #fff; }
+#chat-minimize { cursor: pointer; color: #aaccff; padding: 0 2px; }
+#chat-minimize:hover { color: #fff; }
+#chat-window.minimized #chat-messages,
+#chat-window.minimized #chat-input-row,
+#chat-window.minimized #chat-tabs { display: none; }
+
+/* KILL FEED - top right */
+#kill-feed {
+  position: absolute;
+  top: 4px; right: 4px;
+  width: 250px;
+  pointer-events: none;
+}
+.kill-entry {
+  font-size: 10px;
+  color: #ff4444;
+  text-align: right;
+  text-shadow: 1px 1px 2px #000;
+  margin: 1px 0;
+  animation: fadeKill 5s forwards;
+}
+@keyframes fadeKill {
+  0% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* TASKBAR */
+#taskbar {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 34px;
+  background: linear-gradient(180deg, #3355aa 0%, #112244 100%);
+  border-top: 2px solid #4488cc;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  gap: 4px;
+  pointer-events: auto;
+}
+#start-btn {
+  background: linear-gradient(180deg, #44aa44 0%, #226622 100%);
+  border: 1px solid #66cc66;
+  color: #fff;
+  font-size: 11px;
+  font-weight: bold;
+  padding: 4px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.taskbar-btn {
+  background: linear-gradient(180deg, #2255aa 0%, #112244 100%);
+  border: 1px solid #4488cc;
+  color: #aaccff;
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.taskbar-btn:hover, #start-btn:hover { filter: brightness(1.2); }
+#taskbar-right {
+  margin-left: auto;
+  color: #aaccff;
+  font-size: 11px;
+  font-family: 'Courier New', monospace;
+}
+
+/* POPUP WINDOWS */
+.popup {
+  position: absolute;
+  background: rgba(10,10,40,0.97);
+  border: 2px solid #4488cc;
+  border-radius: 3px;
+  min-width: 180px;
+  pointer-events: auto;
+  display: none;
+  z-index: 20;
+}
+.popup-title {
+  background: linear-gradient(90deg, #2255aa, #113366);
+  color: #aaccff;
+  font-size: 11px;
+  font-weight: bold;
+  padding: 4px 8px;
+  cursor: move;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.popup-close {
+  cursor: pointer;
+  color: #ff6666;
+  font-size: 13px;
+  line-height: 1;
+}
+.popup-body {
+  padding: 8px;
+  color: #aaccff;
+  font-size: 11px;
+}
+.popup-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-bottom: 1px solid #2244668;
+}
+.popup-row span { color: #ffcc44; }
+
+#stats-popup { top: 120px; left: 110px; width: 200px; }
+#clan-popup { top: 120px; left: 110px; width: 200px; }
+#quest-popup { top: 120px; left: 110px; width: 220px; }
+#job-popup { top: 120px; left: 110px; width: 200px; }
+#skills-popup { top: 120px; left: 110px; width: 200px; }
+#trade-popup { top: 120px; left: 110px; width: 200px; }
+#shop-popup { top: 80px; left: 200px; width: 240px; }
+#start-popup { bottom: 40px; left: 4px; width: 160px; }
+#inventory-popup { top: 120px; left: 110px; width: 235px; }
+#custom-popup { top: 110px; left: 110px; width: 282px; }
+.cust-cat { margin-bottom: 8px; }
+.cust-cat-label {
+  color: #ffcc44; font-size: 9px; margin-bottom: 3px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.cust-tiles { display: flex; flex-wrap: wrap; gap: 4px; }
+.cust-tile {
+  width: 42px; height: 42px;
+  border: 1px solid #2a4a7a; border-radius: 3px;
+  background: #11203a; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 8px; color: #88aadd; text-align: center;
+  overflow: hidden; padding: 1px;
+}
+.cust-tile:hover { background: rgba(40,70,120,0.6); }
+.cust-tile.selected { border-color: #ffcc44; box-shadow: 0 0 4px #ffcc44; }
+.cust-tile img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.cust-hint { color: #7799bb; font-size: 9px; margin-top: 4px; line-height: 1.3; }
+.inv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 6px;
+  margin: 3px 0;
+  border: 1px solid #2a4a7a;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.inv-row:hover { background: rgba(40,70,120,0.5); }
+.inv-row.equipped { border-color: #44cc44; background: rgba(30,80,30,0.5); }
+.inv-name { color: #cfe3ff; font-weight: bold; }
+.inv-meta { color: #88aadd; font-size: 9px; }
+.inv-left { display: flex; align-items: center; gap: 6px; }
+.inv-icon { font-size: 14px; line-height: 1; flex: 0 0 auto; }
+.inv-icon-img { height: 18px; width: auto; image-rendering: pixelated; display: block; }
+.weapon-img { height: 14px; width: auto; vertical-align: middle; image-rendering: pixelated; margin-right: 3px; }
+.inv-equip { color: #44cc44; font-size: 10px; }
+.inv-row.equipped .inv-equip { color: #aaffaa; }
+
+/* Floating damage numbers */
+#floaters { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.floater {
+  position: absolute;
+  font-size: 14px;
+  font-weight: bold;
+  color: #ff4444;
+  text-shadow: 1px 1px 2px #000;
+  animation: floatUp 1.5s forwards;
+  pointer-events: none;
+}
+@keyframes floatUp {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-60px); opacity: 0; }
+}
+
+/* Controls help */
+#controls-help {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.7);
+  color: #aaccff;
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  pointer-events: none;
+  border: 1px solid #4488cc;
+}
+
+/* Mobile movement joystick (touch devices only) */
+#joystick {
+  display: none;
+  position: absolute;
+  bottom: 46px;
+  left: 12px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(20,40,60,0.45);
+  border: 2px solid rgba(68,136,204,0.7);
+  z-index: 40;
+  touch-action: none;
+  pointer-events: auto;
+}
+#joystick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5599dd, #2a4a6a);
+  border: 2px solid rgba(170,204,255,0.8);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  transition: transform 0.05s linear;
+}
+@media (hover: none) and (pointer: coarse) {
+  #joystick { display: block; }
+  #minimap { display: none; }
+}
+/* JS-detected touch fallback: reliably shows the joystick on phones/tablets
+   and replaces the bottom-left GPS map with the movement pad */
+body.touch-device #joystick { display: block; }
+body.touch-device #minimap { display: none; }
+
+/* Hide Menu toggle: clears all on-screen menu/HUD panels for a clean view */
+body.menus-hidden #player-stats,
+body.menus-hidden #player-level,
+body.menus-hidden #player-weapon,
+body.menus-hidden #side-menu,
+body.menus-hidden #minimap,
+body.menus-hidden #chat-window,
+body.menus-hidden #kill-feed,
+body.menus-hidden #controls-help {
+  display: none !important;
+}
+</style>
+</head>
+<body>
+<div id="game-container">
+  <div id="hud">
+    <!-- Player Stats -->
+    <div id="player-stats">
+      <div id="player-portrait">🕵️</div>
+      <div class="stat-bars">
+        <div id="player-name" style="font-size:10px;color:#aaccff;margin-bottom:2px;">*TheJames</div>
+        <div class="bar-row">
+          <div class="bar-label" style="color:#ff4444;">HP</div>
+          <div class="bar-bg"><div class="bar-fill bar-hp" id="hp-bar" style="width:100%"></div></div>
+          <div style="font-size:9px;color:#ff4444;width:55px;" id="hp-text">100/100</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label" style="color:#4488ff;">AR</div>
+          <div class="bar-bg"><div class="bar-fill bar-armor" id="armor-bar" style="width:80%"></div></div>
+          <div style="font-size:9px;color:#4488ff;width:55px;" id="armor-text">80/100</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label" style="color:#44cc44;">XP</div>
+          <div class="bar-bg"><div class="bar-fill bar-exp" id="exp-bar" style="width:35%"></div></div>
+          <div style="font-size:9px;color:#44cc44;width:55px;" id="exp-text">35%</div>
+        </div>
+      </div>
+      <div id="player-money" style="clear:both;padding-top:2px;">$ <span id="money-val">1,276,985</span></div>
+    </div>
+    <div id="player-level">Level 8 ⚙</div>
+    <div id="hide-menu-btn" onclick="toggleMenus()">🔧 Hide Menu</div>
+    <div id="player-weapon"><img id="weapon-icon" class="weapon-img" alt="" style="display:none"><span id="weapon-name">🔫 AK-47</span> | <span id="weapon-ammo">30 / 30</span></div>
+
+    <!-- Side Menu -->
+    <div id="side-menu">
+      <div class="menu-btn" onclick="togglePopup('clan-popup')">Clan Menu</div>
+      <div class="menu-btn" onclick="togglePopup('stats-popup')">Stats Menu</div>
+      <div class="menu-btn" onclick="togglePopup('quest-popup')">Quest Menu</div>
+      <div class="menu-btn" onclick="togglePopup('job-popup')">Job Menu</div>
+      <div class="menu-btn" onclick="togglePopup('skills-popup')">Skills Menu</div>
+      <div class="menu-btn" onclick="togglePopup('trade-popup')">Trade Menu</div>
+    </div>
+
+    <!-- Minimap -->
+    <div id="minimap">
+      <canvas id="minimap-canvas" width="100" height="80"></canvas>
+      <div id="minimap-label">GPS</div>
+    </div>
+
+    <!-- Chat Window -->
+    <div id="chat-window">
+      <div id="chat-title">
+        <span>Atrius :: Chat System</span>
+        <span style="display:flex;gap:6px;align-items:center;">
+          <span style="color:#7799bb;font-size:9px;">World Chat</span>
+          <span id="chat-minimize" onclick="toggleChatMinimize()" title="Minimize / restore chat">▼</span>
+        </span>
+      </div>
+      <div id="chat-messages">
+        <div class="chat-msg world">[World] Welcome to Homeland Invasion!</div>
+        <div class="chat-msg system">:: Use WASD or Arrow Keys to move ::</div>
+        <div class="chat-msg world">[World] *TheJames: Atrius City is alive!</div>
+        <div class="chat-msg kill">death_striker killed TheJames</div>
+        <div class="chat-msg world">[World] BlueMelon: lol</div>
+        <div class="chat-msg clan">[Clan] GodlyDanny: meet at PD</div>
+        <div class="chat-msg system">Current Chat Price: World=$0 Clan=$0</div>
+      </div>
+      <div id="chat-input-row">
+        <input id="chat-input" type="text" placeholder="Press Enter to chat..." maxlength="128" />
+        <button id="chat-send" onclick="sendChat()">Send</button>
+      </div>
+      <div id="chat-tabs">
+        <div class="chat-tab active" onclick="switchTab(this,'World')">World</div>
+        <div class="chat-tab" onclick="switchTab(this,'Clan')">Clan</div>
+        <div class="chat-tab" onclick="switchTab(this,'Sound')">Sound</div>
+        <div class="chat-tab" onclick="switchTab(this,'Players')">Players</div>
+        <div class="chat-tab" onclick="switchTab(this,'Report')">Report</div>
+      </div>
+    </div>
+
+    <!-- Kill Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Floaters -->
+    <div id="floaters"></div>
+
+    <!-- Controls help -->
+    <div id="controls-help">Arrow Keys: Move &nbsp;|&nbsp; Click: Shoot &nbsp;|&nbsp; Hold D: Shoot &nbsp;|&nbsp; Q: Inventory &nbsp;|&nbsp; C: Customize &nbsp;|&nbsp; A: Reload &nbsp;|&nbsp; S: Strafe Lock &nbsp;|&nbsp; Shift: Sprint</div>
+
+    <!-- Mobile movement joystick -->
+    <div id="joystick"><div id="joystick-knob"></div></div>
+
+    <!-- Taskbar -->
+    <div id="taskbar">
+      <div id="start-btn" onclick="togglePopup('start-popup')">▶ Start</div>
+      <div class="taskbar-btn" onclick="togglePopup('shop-popup')">🛒 Shop</div>
+      <div class="taskbar-btn" onclick="openWorlds()">🌍 Worlds</div>
+      <div class="taskbar-btn">⚔ Atlas</div>
+      <div id="taskbar-right" id="server-time">00:00</div>
+    </div>
+
+    <!-- Popup Windows -->
+    <div class="popup" id="stats-popup">
+      <div class="popup-title">📊 Stats Menu <span class="popup-close" onclick="closePopup('stats-popup')">✕</span></div>
+      <div class="popup-body">
+        <div class="popup-row">HP <span id="s-hp">100/100</span></div>
+        <div class="popup-row">Armor <span>80/100</span></div>
+        <div class="popup-row">Level <span>8</span></div>
+        <div class="popup-row">Money <span>$1,276,985</span></div>
+        <div class="popup-row">Kills <span>342</span></div>
+        <div class="popup-row">Deaths <span>28</span></div>
+        <div class="popup-row">K/D Ratio <span>12.2</span></div>
+        <div class="popup-row">Job <span>None</span></div>
+        <div class="popup-row">Bounty <span>$0</span></div>
+      </div>
+    </div>
+
+    <div class="popup" id="clan-popup">
+      <div class="popup-title">🏴 Clan Menu <span class="popup-close" onclick="closePopup('clan-popup')">✕</span></div>
+      <div class="popup-body">
+        <div class="popup-row">Clan <span>None</span></div>
+        <div style="margin-top:8px;">
+          <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] Create Clan costs $500')">Create Clan</div>
+          <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] Search for clans...')">Find Clan</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="popup" id="quest-popup">
+      <div class="popup-title">📜 Quest Menu <span class="popup-close" onclick="closePopup('quest-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#ffcc44;margin-bottom:6px;">Active Quests:</div>
+        <div class="popup-row" style="flex-direction:column;">
+          <b>Explore the City</b>
+          <span style="color:#aaa;font-size:9px;">Walk around Atrius City (0/1)</span>
+          <div class="bar-bg" style="margin-top:2px;"><div class="bar-fill bar-exp" style="width:0%"></div></div>
+        </div>
+        <div class="popup-row" style="flex-direction:column;margin-top:6px;">
+          <b>Earn Money</b>
+          <span style="color:#aaa;font-size:9px;">Get $1,000 (1276985/1000) ✓</span>
+          <div class="bar-bg" style="margin-top:2px;"><div class="bar-fill bar-exp" style="width:100%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="popup" id="job-popup">
+      <div class="popup-title">💼 Job Menu <span class="popup-close" onclick="closePopup('job-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#aaa;margin-bottom:6px;">Current Job: <span style="color:#ffcc44;">None</span></div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] You are now a Pizza Deliverer!')">Pizza Deliverer</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] You are now a Police Officer!')">Police Officer</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] You are now a Miner!')">Miner</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] You are now a Fisherman!')">Fisherman</div>
+      </div>
+    </div>
+
+    <div class="popup" id="skills-popup">
+      <div class="popup-title">⚡ Skills Menu <span class="popup-close" onclick="closePopup('skills-popup')">✕</span></div>
+      <div class="popup-body">
+        <div class="popup-row">Accuracy <span>Lvl 1</span></div>
+        <div class="popup-row">Speed <span>Lvl 1</span></div>
+        <div class="popup-row">Defense <span>Lvl 1</span></div>
+        <div class="popup-row">Strength <span>Lvl 1</span></div>
+        <div style="color:#aaa;font-size:9px;margin-top:6px;">Skill Points: 0</div>
+      </div>
+    </div>
+
+    <div class="popup" id="trade-popup">
+      <div class="popup-title">💱 Trade Menu <span class="popup-close" onclick="closePopup('trade-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#aaa;">No active trades.</div>
+        <div class="menu-btn" style="width:100%;margin-top:8px;" onclick="addChat('[System] Request a trade with a nearby player.')">Request Trade</div>
+      </div>
+    </div>
+
+    <div class="popup" id="shop-popup">
+      <div class="popup-title">🛒 Shop <span class="popup-close" onclick="closePopup('shop-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#ffcc44;margin-bottom:6px;">Weapons</div>
+        <div class="popup-row">AK-47 <span style="color:#44cc44;cursor:pointer;" onclick="buyItem('AK-47','$500')">$500 [Buy]</span></div>
+        <div class="popup-row">Desert Eagle <span style="color:#44cc44;cursor:pointer;" onclick="buyItem('Desert Eagle','$750')">$750 [Buy]</span></div>
+        <div class="popup-row">Sniper Rifle <span style="color:#44cc44;cursor:pointer;" onclick="buyItem('Sniper Rifle','$1200')">$1200 [Buy]</span></div>
+        <div style="color:#ffcc44;margin:6px 0;">Armor</div>
+        <div class="popup-row">Kevlar Vest <span style="color:#44cc44;cursor:pointer;" onclick="buyItem('Kevlar Vest','$400')">$400 [Buy]</span></div>
+        <div class="popup-row">Police Vest <span style="color:#44cc44;cursor:pointer;" onclick="buyItem('Police Vest','$600')">$600 [Buy]</span></div>
+      </div>
+    </div>
+
+    <div class="popup" id="start-popup">
+      <div class="popup-title">▶ Start Menu <span class="popup-close" onclick="closePopup('start-popup')">✕</span></div>
+      <div class="popup-body" style="padding:4px;">
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="togglePopup('shop-popup');closePopup('start-popup')">🛒 Shop</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="togglePopup('stats-popup');closePopup('start-popup')">📊 My Stats</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="addChat('[System] Atrius City - Main World');closePopup('start-popup')">🌍 Worlds</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;" onclick="closePopup('start-popup')">🗺 Atlas Map</div>
+        <div class="menu-btn" style="width:100%;margin:2px 0;color:#ff8888;" onclick="addChat('[System] Logout requires server connection.')">🚪 Logout</div>
+      </div>
+    </div>
+
+    <div class="popup" id="inventory-popup">
+      <div class="popup-title">🎒 Inventory <span class="popup-close" onclick="closePopup('inventory-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#ffcc44;margin-bottom:6px;">Weapons &mdash; press Q to toggle</div>
+        <div class="inv-row" id="inv-0" onclick="equipWeapon(0)">
+          <div class="inv-left"><span class="inv-icon" id="inv-icon-0">🔫</span><span class="inv-text"><span class="inv-name">AK-47</span><br><span class="inv-meta">Auto-fire · Dmg 12 · 30 rds</span></span></div>
+          <span class="inv-equip">Equip</span>
+        </div>
+        <div class="inv-row" id="inv-1" onclick="equipWeapon(1)">
+          <div class="inv-left"><span class="inv-icon" id="inv-icon-1">🔫</span><span class="inv-text"><span class="inv-name">M4</span><br><span class="inv-meta">Auto-fire · Dmg 10 · 30 rds</span></span></div>
+          <span class="inv-equip">Equip</span>
+        </div>
+        <div class="inv-row" id="inv-2" onclick="equipWeapon(2)">
+          <div class="inv-left"><span class="inv-icon" id="inv-icon-2">🔫</span><span class="inv-text"><span class="inv-name">Glock</span><br><span class="inv-meta">Single-fire · Dmg 18 · 17 rds</span></span></div>
+          <span class="inv-equip">Equip</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="popup" id="custom-popup">
+      <div class="popup-title">🧍 Customize <span class="popup-close" onclick="closePopup('custom-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#ffcc44;margin-bottom:6px;">Character &mdash; press C to toggle</div>
+        <div class="cust-cat"><div class="cust-cat-label">Body / Clothing</div><div class="cust-tiles" id="cust-bodies"></div></div>
+        <div class="cust-cat"><div class="cust-cat-label">Head</div><div class="cust-tiles" id="cust-heads"></div></div>
+        <div class="cust-cat"><div class="cust-cat-label">Hat</div><div class="cust-tiles" id="cust-hats"></div></div>
+        <div class="cust-cat"><div class="cust-cat-label">Sunglasses</div><div class="cust-tiles" id="cust-glasses"></div></div>
+        <div class="cust-hint">Drop image files into <b>public/items/heads</b>, <b>/bodies</b>, <b>/hats</b>, or <b>/glasses</b> to add new items.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phaser Game Canvas -->
+  <div id="phaser-game"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js"
+        integrity="sha512-YQL0GVx/Too3vZjBl9plePRIYsRnd1s8N6QOvXPdZ+JMH2mtRTLQXGUDGjNW6zr1HUgcOIury67IvWe91oeEwQ=="
+        crossorigin="anonymous"
+        referrerpolicy="no-referrer"></script>
+<script src="game.js"></script>
+<script>
+let currentChatTab = 'World';
+let chatMessages = [];
+
+function togglePopup(id) {
+  const p = document.getElementById(id);
+  if (!p) return;
+  p.style.display = p.style.display === 'block' ? 'none' : 'block';
+}
+function closePopup(id) {
+  const p = document.getElementById(id);
+  if (p) p.style.display = 'none';
+}
+let menusHidden = false;
+function toggleMenus() {
+  menusHidden = !menusHidden;
+  document.body.classList.toggle('menus-hidden', menusHidden);
+  const btn = document.getElementById('hide-menu-btn');
+  if (btn) btn.textContent = menusHidden ? '🔧 Show Menu' : '🔧 Hide Menu';
+  // Close any open popup windows when hiding
+  if (menusHidden) {
+    document.querySelectorAll('.popup').forEach(p => p.style.display = 'none');
+  }
+}
+function openWorlds() {
+  addChat('[System] Currently on: Atrius City (Main World)');
+}
+function switchTab(el, tab) {
+  document.querySelectorAll('.chat-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  currentChatTab = tab;
+}
+function toggleChatMinimize() {
+  const w = document.getElementById('chat-window');
+  const min = w.classList.toggle('minimized');
+  const btn = document.getElementById('chat-minimize');
+  if (btn) btn.textContent = min ? '▲' : '▼';
+}
+function addChat(msg, type) {
+  const box = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + (type || 'system');
+  div.textContent = msg;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+function sendChat() {
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+  addChat('[' + currentChatTab + '] *TheJames: ' + msg, currentChatTab.toLowerCase());
+  input.value = '';
+  if (Math.random() < 0.3) {
+    setTimeout(() => {
+      const npcs = ['BlueMelon', 'GodlyDanny', 'Alfonso', 'DarkPro', 'Plat'];
+      const npc = npcs[Math.floor(Math.random() * npcs.length)];
+      addChat('[' + currentChatTab + '] ' + npc + ': ' + getRandomReply(), 'world');
+    }, 800 + Math.random() * 2000);
+  }
+}
+function getRandomReply() {
+  const replies = ['lol', 'nice one', 'gotta go', 'meet at PD?', 'gg', 'who is this', 'stop camping', 'anyone selling guns?'];
+  return replies[Math.floor(Math.random() * replies.length)];
+}
+function buyItem(name, price) {
+  addChat('[Shop] Purchased: ' + name + ' for ' + price, 'system');
+}
+function addKillFeed(msg) {
+  const feed = document.getElementById('kill-feed');
+  const div = document.createElement('div');
+  div.className = 'kill-entry';
+  div.textContent = msg;
+  feed.appendChild(div);
+  setTimeout(() => div.remove(), 5000);
+}
+function showDamage(x, y, val) {
+  const f = document.getElementById('floaters');
+  const div = document.createElement('div');
+  div.className = 'floater';
+  div.style.left = x + 'px';
+  div.style.top = y + 'px';
+  div.textContent = val;
+  f.appendChild(div);
+  setTimeout(() => div.remove(), 1500);
+}
+
+// Server clock
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  document.getElementById('taskbar-right').textContent = h + ':' + m;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// Chat input enter key
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendChat();
+  e.stopPropagation();
+});
+document.getElementById('chat-input').addEventListener('keyup', e => e.stopPropagation());
+document.getElementById('chat-input').addEventListener('focus', () => {
+  if (window.gameInstance) window.gameInstance.input.keyboard.enabled = false;
+});
+document.getElementById('chat-input').addEventListener('blur', () => {
+  if (window.gameInstance) window.gameInstance.input.keyboard.enabled = true;
+});
+
+// Inventory: Q toggles the panel; clicking a row equips that weapon in-game
+function equipWeapon(i) {
+  if (window.equipWeaponInGame) window.equipWeaponInGame(i);
+}
+function markEquippedWeapon(i) {
+  document.querySelectorAll('.inv-row').forEach((row, idx) => {
+    row.classList.toggle('equipped', idx === i);
+  });
+}
+// Render weapon icons in the inventory: image if the weapon has one, else its emoji
+function applyWeaponIcons(weapons) {
+  weapons.forEach((w, i) => {
+    const slot = document.getElementById('inv-icon-' + i);
+    if (!slot) return;
+    slot.textContent = '';
+    if (w.image) {
+      const img = document.createElement('img');
+      img.src = w.image;
+      img.className = 'inv-icon-img';
+      img.alt = '';
+      slot.appendChild(img);
+    } else {
+      slot.textContent = w.icon || '🔫';
+    }
+  });
+}
+window.applyWeaponIcons = applyWeaponIcons;
+
+// Customization: C toggles the panel; tiles are rendered from /api/items
+const CUST_CATEGORIES = [
+  { key: 'bodies',  empty: 'Default' },
+  { key: 'heads',   empty: 'Default' },
+  { key: 'hats',    empty: 'None' },
+  { key: 'glasses', empty: 'None' },
+];
+function openCustomization() {
+  togglePopup('custom-popup');
+  const popup = document.getElementById('custom-popup');
+  if (popup.style.display !== 'block') return;
+  renderCustomization();
+}
+async function renderCustomization() {
+  let data = { bodies: [], heads: [], hats: [], glasses: [] };
+  try {
+    const res = await fetch('/api/items', { cache: 'no-store' });
+    data = await res.json();
+  } catch (e) { /* keep empty defaults if listing fails */ }
+  const current = (window.getCustomization && window.getCustomization()) || {};
+  CUST_CATEGORIES.forEach(cat => {
+    const container = document.getElementById('cust-' + cat.key);
+    if (!container) return;
+    container.innerHTML = '';
+    container.appendChild(makeTile(cat.key, cat.empty, current[cat.key] === cat.empty));
+    (data[cat.key] || []).forEach(file => {
+      container.appendChild(makeTile(cat.key, file, current[cat.key] === file));
+    });
+  });
+}
+function makeTile(category, value, selected) {
+  const tile = document.createElement('div');
+  tile.className = 'cust-tile' + (selected ? ' selected' : '');
+  tile.title = value;
+  if (value === 'Default' || value === 'None') {
+    tile.textContent = value;
+  } else {
+    const img = document.createElement('img');
+    img.src = 'items/' + category + '/' + encodeURIComponent(value);
+    img.alt = value;
+    tile.appendChild(img);
+  }
+  tile.onclick = () => selectCustomItem(category, value, tile);
+  return tile;
+}
+function selectCustomItem(category, value, tile) {
+  if (window.setCustomizationInGame) window.setCustomizationInGame(category, value);
+  const container = document.getElementById('cust-' + category);
+  if (container) container.querySelectorAll('.cust-tile').forEach(t => t.classList.remove('selected'));
+  if (tile) tile.classList.add('selected');
+}
+
+document.addEventListener('keydown', e => {
+  if (document.activeElement === document.getElementById('chat-input')) return;
+  if (e.key === 'q' || e.key === 'Q') {
+    togglePopup('inventory-popup');
+  } else if (e.key === 'c' || e.key === 'C') {
+    openCustomization();
+  }
+});
+
+// Draggable popups
+document.querySelectorAll('.popup-title').forEach(title => {
+  let dragging = false, ox = 0, oy = 0;
+  const popup = title.parentElement;
+  title.addEventListener('mousedown', e => {
+    if (e.target.classList.contains('popup-close')) return;
+    dragging = true;
+    ox = e.clientX - popup.offsetLeft;
+    oy = e.clientY - popup.offsetTop;
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    popup.style.left = (e.clientX - ox) + 'px';
+    popup.style.top = (e.clientY - oy) + 'px';
+  });
+  document.addEventListener('mouseup', () => { dragging = false; });
+});
+
+// Simulated random events
+const npcNames = ['BlueMelon', 'DarkPro', 'Alfonso', 'GodlyDanny', 'death_striker', 'Kyushi90', 'Plat', 'Rogue'];
+const killMessages = [
+  () => `${randNpc()} killed ${randNpc()}`,
+  () => `${randNpc()} Got the kill!`,
+  () => `${randNpc()} Healed!`,
+];
+function randNpc() { return npcNames[Math.floor(Math.random() * npcNames.length)]; }
+setInterval(() => {
+  if (Math.random() < 0.3) {
+    const msg = killMessages[Math.floor(Math.random() * killMessages.length)]();
+    addKillFeed(msg);
+  }
+}, 4000);
+
+// World chat simulation
+const worldMsgs = [
+  ['world', '[World] BlueMelon: anyone at PD?'],
+  ['world', '[World] DarkPro: gg ez'],
+  ['world', '[World] Alfonso: meet at bank'],
+  ['clan', '[Clan] GodlyDanny: let\'s roll'],
+  ['world', '[World] Plat: lol nice shot'],
+  ['kill', 'DarkPro killed Alfonso'],
+  ['system', ':: Server time 21:00 ::'],
+];
+let wIdx = 0;
+setInterval(() => {
+  if (Math.random() < 0.4) {
+    const [type, msg] = worldMsgs[wIdx % worldMsgs.length];
+    addChat(msg, type);
+    wIdx++;
+  }
+}, 5000);
+
+// Minimap update (called from game)
+window.updateMinimap = function(playerX, playerY, mapW, mapH) {
+  const canvas = document.getElementById('minimap-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0a1a0a';
+  ctx.fillRect(0, 0, 100, 80);
+  // Draw grid lines
+  ctx.strokeStyle = '#1a3a1a';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < 100; i += 10) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 80); ctx.stroke();
+  }
+  for (let i = 0; i < 80; i += 10) {
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(100, i); ctx.stroke();
+  }
+  // Player dot
+  const px = (playerX / mapW) * 100;
+  const py = (playerY / mapH) * 80;
+  ctx.fillStyle = '#ff4444';
+  ctx.beginPath();
+  ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Some fake landmarks
+  const landmarks = [
+    {x:0.3, y:0.4, c:'#aaccff', l:'PD'},
+    {x:0.6, y:0.25, c:'#ff6666', l:'H'},
+    {x:0.15, y:0.6, c:'#44cc44', l:'Pk'},
+  ];
+  landmarks.forEach(lm => {
+    ctx.fillStyle = lm.c;
+    ctx.fillRect(lm.x*100-2, lm.y*80-2, 4, 4);
+  });
+};
+
+// --- Mobile movement joystick ---
+window.mobileMove = { x: 0, y: 0 };
+// Detect touch devices reliably (CSS media query alone misses some mobile browsers)
+if (('ontouchstart' in window) || navigator.maxTouchPoints > 0) {
+  document.body.classList.add('touch-device');
+}
+(function setupJoystick() {
+  const joy = document.getElementById('joystick');
+  const knob = document.getElementById('joystick-knob');
+  if (!joy || !knob) return;
+  let pointerId = null, cx = 0, cy = 0;
+  const maxDist = 45;
+  function setKnob(dx, dy) { knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; }
+  function reset() {
+    pointerId = null;
+    window.mobileMove.x = 0;
+    window.mobileMove.y = 0;
+    setKnob(0, 0);
+  }
+  joy.addEventListener('pointerdown', function (e) {
+    pointerId = e.pointerId;
+    const rect = joy.getBoundingClientRect();
+    cx = rect.left + rect.width / 2;
+    cy = rect.top + rect.height / 2;
+    joy.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  joy.addEventListener('pointermove', function (e) {
+    if (e.pointerId !== pointerId) return;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxDist) { dx = dx / dist * maxDist; dy = dy / dist * maxDist; }
+    setKnob(dx, dy);
+    window.mobileMove.x = dx / maxDist;
+    window.mobileMove.y = dy / maxDist;
+    e.preventDefault();
+  });
+  joy.addEventListener('pointerup', reset);
+  joy.addEventListener('pointercancel', reset);
+})();
+</script>
+</body>
+</html>
