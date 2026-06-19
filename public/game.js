@@ -46,7 +46,7 @@ class BootScene extends Phaser.Scene {
     this.load.image('homeland_tiles', 'tiles/homeland_tiles.png');
 
     // Load map
-    this.load.tilemapTiledJSON('main_map', 'maps/main.json');
+    this.load.tilemapTiledJSON('main_map', '/__l5e/assets-v1/d639ffdc-525f-48c1-862a-d3b9da089ded/main.json');
   }
 
   create() {
