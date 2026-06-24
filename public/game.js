@@ -195,6 +195,10 @@ class GameScene extends Phaser.Scene {
     this.playerXP = 35;
     this.moveAnimTimer = 0;
     this.moveFrame = 0;
+    this.idleAnimTimer = 0;
+    this.idleFrame = 0;
+    this.animPose = 'idle';
+    this._lastAnimKey = '';
     this.lastMinimap = 0;
     this.lastAutoHP = 0;
 
