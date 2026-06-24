@@ -863,14 +863,27 @@ class GameScene extends Phaser.Scene {
       else if (vx > 0) this.player.setFlipX(false);
     }
 
-    // Walking bob animation
+    // Walking / idle animation
     const moving = vx !== 0 || vy !== 0;
     if (moving) {
+      this.animPose = 'walk';
       this.moveAnimTimer += delta;
       if (this.moveAnimTimer > 120) {
         this.moveAnimTimer = 0;
         this.moveFrame = (this.moveFrame + 1) % 4;
       }
+    } else {
+      this.animPose = 'idle';
+      this.idleAnimTimer += delta;
+      if (this.idleAnimTimer > 500) {
+        this.idleAnimTimer = 0;
+        this.idleFrame = (this.idleFrame + 1) % 2;
+      }
+    }
+    const animKey = this.animPose + ':' + (this.animPose === 'walk' ? this.moveFrame : this.idleFrame);
+    if (animKey !== this._lastAnimKey) {
+      this._lastAnimKey = animKey;
+      this.applyCustomization();
     }
 
     // --- SHOOT: D key — auto weapons fire while held, single-fire once per press ---
