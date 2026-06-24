@@ -195,6 +195,10 @@ class GameScene extends Phaser.Scene {
     this.playerXP = 35;
     this.moveAnimTimer = 0;
     this.moveFrame = 0;
+    this.idleAnimTimer = 0;
+    this.idleFrame = 0;
+    this.animPose = 'idle';
+    this._lastAnimKey = '';
     this.lastMinimap = 0;
     this.lastAutoHP = 0;
 
@@ -346,10 +350,22 @@ class GameScene extends Phaser.Scene {
     ctx.clearRect(0, 0, 28, 28);
     ctx.imageSmoothingEnabled = false;
 
+    // Animation offsets — body bobs vertically; legs swap on walk frames
+    const pose = this.animPose || 'idle';
+    const frame = pose === 'walk' ? (this.moveFrame || 0) : (this.idleFrame || 0);
+    // idle: 2-frame breathing (0,1). walk: 4-frame cycle (0..3)
+    let bodyDy = 0;
+    if (pose === 'idle') bodyDy = (frame % 2 === 0) ? 0 : -1;
+    else                 bodyDy = (frame === 1 || frame === 3) ? -1 : 0;
+
+    // Shadow stays put on the ground
     this.drawShadow(ctx);
 
+    ctx.save();
+    ctx.translate(0, bodyDy);
+
     if (this.hasCustom('bodies', c.bodies)) this.drawContain(ctx, 'bodies', c.bodies, this.custSlots.bodies);
-    else this.drawDefaultBody(ctx);
+    else this.drawDefaultBody(ctx, pose, frame);
 
     if (this.hasCustom('heads', c.heads)) this.drawContain(ctx, 'heads', c.heads, this.custSlots.heads);
     else this.drawDefaultHead(ctx);
@@ -357,6 +373,8 @@ class GameScene extends Phaser.Scene {
     // Accessories overlay on top of the head
     if (this.hasCustom('glasses', c.glasses)) this.drawContain(ctx, 'glasses', c.glasses, this.custSlots.glasses, false);
     if (this.hasCustom('hats', c.hats)) this.drawContain(ctx, 'hats', c.hats, this.custSlots.hats, true);
+
+    ctx.restore();
 
     this.playerTex.refresh();
   }
@@ -381,22 +399,40 @@ class GameScene extends Phaser.Scene {
     ctx.fill();
   }
 
-  drawDefaultBody(ctx) {
-    ctx.fillStyle = '#1a1a33'; ctx.fillRect(6, 18, 5, 8); ctx.fillRect(13, 18, 5, 8); // legs
-    ctx.fillStyle = '#111111'; ctx.fillRect(5, 25, 7, 3); ctx.fillRect(12, 25, 7, 3); // shoes
-    ctx.fillStyle = '#1e1e3e'; ctx.fillRect(4, 10, 18, 10);                            // jacket
-    ctx.fillStyle = '#2a2a55'; ctx.fillRect(11, 10, 3, 10);                            // jacket detail
-    ctx.fillStyle = '#1e1e3e'; ctx.fillRect(1, 10, 5, 8); ctx.fillRect(19, 10, 5, 8); // arms
-    ctx.fillStyle = '#333344'; ctx.fillRect(20, 14, 8, 3);                             // gun
-    ctx.fillStyle = '#222233'; ctx.fillRect(26, 12, 2, 7);
-    ctx.fillStyle = '#cc9966'; ctx.fillRect(10, 7, 6, 5);                              // neck
+  drawDefaultBody(ctx, pose, frame) {
+    // Military soldier — olive drab fatigues, vest, helmet-style head later
+    const legUp   = pose === 'walk' ? ((frame === 1) ? -1 : (frame === 3) ?  0 : 0) : 0;
+    const legUp2  = pose === 'walk' ? ((frame === 3) ? -1 : (frame === 1) ?  0 : 0) : 0;
+
+    // Legs (camo pants)
+    ctx.fillStyle = '#3d4a2a'; ctx.fillRect(6, 18 + legUp,  5, 8 - legUp);
+    ctx.fillStyle = '#3d4a2a'; ctx.fillRect(13, 18 + legUp2, 5, 8 - legUp2);
+    // Boots
+    ctx.fillStyle = '#1a1208'; ctx.fillRect(5, 25 + legUp,  7, 3);
+    ctx.fillStyle = '#1a1208'; ctx.fillRect(12, 25 + legUp2, 7, 3);
+    // Torso / tactical vest
+    ctx.fillStyle = '#4a5a32'; ctx.fillRect(4, 10, 18, 10);                            // fatigues
+    ctx.fillStyle = '#2f3a1f'; ctx.fillRect(5, 11, 16, 7);                             // vest
+    ctx.fillStyle = '#1f2614'; ctx.fillRect(7, 13, 3, 2); ctx.fillRect(16, 13, 3, 2); // vest pouches
+    ctx.fillStyle = '#4a5a32'; ctx.fillRect(1, 10, 5, 8); ctx.fillRect(19, 10, 5, 8); // arms
+    // Rifle
+    ctx.fillStyle = '#2a2a2a'; ctx.fillRect(20, 14, 8, 3);
+    ctx.fillStyle = '#1a1a1a'; ctx.fillRect(26, 12, 2, 7);
+    // Neck
+    ctx.fillStyle = '#b07a52'; ctx.fillRect(10, 7, 6, 5);
   }
 
   drawDefaultHead(ctx) {
-    ctx.fillStyle = '#cc9966'; ctx.fillRect(7, 1, 12, 10);                             // head
-    ctx.fillStyle = '#1a0a00'; ctx.fillRect(7, 1, 12, 5);                              // hair
-    ctx.fillStyle = '#111111'; ctx.fillRect(9, 6, 2, 2); ctx.fillRect(15, 6, 2, 2);   // eyes
-    ctx.fillStyle = '#cc9966'; ctx.fillRect(6, 5, 2, 4); ctx.fillRect(18, 5, 2, 4);   // ears
+    // Face
+    ctx.fillStyle = '#b07a52'; ctx.fillRect(7, 2, 12, 9);
+    // Combat helmet (covers top of head)
+    ctx.fillStyle = '#3d4a2a'; ctx.fillRect(6, 0, 14, 5);
+    ctx.fillStyle = '#2f3a1f'; ctx.fillRect(6, 4, 14, 2);                             // helmet rim
+    ctx.fillStyle = '#1f2614'; ctx.fillRect(16, 2, 2, 2);                             // helmet strap/cam
+    // Eyes
+    ctx.fillStyle = '#111111'; ctx.fillRect(9, 7, 2, 2); ctx.fillRect(15, 7, 2, 2);
+    // Ears
+    ctx.fillStyle = '#b07a52'; ctx.fillRect(6, 6, 1, 3); ctx.fillRect(19, 6, 1, 3);
   }
 
   ensureItemsLoaded(items, cb) {
@@ -827,14 +863,27 @@ class GameScene extends Phaser.Scene {
       else if (vx > 0) this.player.setFlipX(false);
     }
 
-    // Walking bob animation
+    // Walking / idle animation
     const moving = vx !== 0 || vy !== 0;
     if (moving) {
+      this.animPose = 'walk';
       this.moveAnimTimer += delta;
       if (this.moveAnimTimer > 120) {
         this.moveAnimTimer = 0;
         this.moveFrame = (this.moveFrame + 1) % 4;
       }
+    } else {
+      this.animPose = 'idle';
+      this.idleAnimTimer += delta;
+      if (this.idleAnimTimer > 500) {
+        this.idleAnimTimer = 0;
+        this.idleFrame = (this.idleFrame + 1) % 2;
+      }
+    }
+    const animKey = this.animPose + ':' + (this.animPose === 'walk' ? this.moveFrame : this.idleFrame);
+    if (animKey !== this._lastAnimKey) {
+      this._lastAnimKey = animKey;
+      this.applyCustomization();
     }
 
     // --- SHOOT: D key — auto weapons fire while held, single-fire once per press ---
