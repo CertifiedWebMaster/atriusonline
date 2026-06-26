@@ -1014,8 +1014,63 @@ class GameScene extends Phaser.Scene {
     // Update HUD elements
     this.updateHUD();
 
+    // Multiplayer sync
+    this.syncMultiplayer();
+
     // Random events
     if (Math.random() < 0.00015) this.doRandomEvent();
+  }
+
+  syncMultiplayer() {
+    if (!window.MP) return;
+    if (!this.remoteMap) this.remoteMap = new Map();
+
+    // Broadcast local player state
+    window.MP.send({
+      x: this.player.x,
+      y: this.player.y,
+      facingDir: this.facingDir,
+      flipX: this.player.flipX,
+      animPose: this.animPose,
+      frame: this.animPose === 'walk' ? this.moveFrame : this.idleFrame,
+    });
+
+    // Reconcile remote sprites
+    const remote = window.MP_REMOTE || new Map();
+    for (const [id, p] of remote) {
+      let entry = this.remoteMap.get(id);
+      if (!entry) {
+        const body = this.add.rectangle(0, 4, 12, 14, 0x3d4a2a).setStrokeStyle(1, 0x1f2614);
+        const head = this.add.circle(0, -8, 5, 0xc7a07a).setStrokeStyle(1, 0x2a2a2a);
+        const helmet = this.add.rectangle(0, -11, 11, 4, 0x2f3a1f);
+        const label = this.add.text(0, -22, p.name || 'Player', {
+          fontSize: '10px', color: '#ffffff', fontFamily: 'Courier New',
+          stroke: '#000', strokeThickness: 2,
+        }).setOrigin(0.5);
+        const container = this.add.container(p.x, p.y, [body, head, helmet, label]);
+        container.setDepth(99);
+        entry = { container, body, head, helmet, label, tx: p.x, ty: p.y };
+        this.remoteMap.set(id, entry);
+      }
+      // Smooth interpolation
+      entry.tx = p.x; entry.ty = p.y;
+      entry.container.x += (entry.tx - entry.container.x) * 0.25;
+      entry.container.y += (entry.ty - entry.container.y) * 0.25;
+      // Walking bob
+      const bob = p.animPose === 'walk' ? ((p.frame & 1) ? -1 : 0) : ((p.frame & 1) ? -1 : 0);
+      entry.body.y = 4 + bob;
+      entry.head.y = -8 + bob;
+      entry.helmet.y = -11 + bob;
+      entry.container.scaleX = p.flipX ? -1 : 1;
+      if (entry.label.text !== p.name) entry.label.setText(p.name || 'Player');
+    }
+    // Remove sprites for players that have left
+    for (const id of this.remoteMap.keys()) {
+      if (!remote.has(id)) {
+        this.remoteMap.get(id).container.destroy();
+        this.remoteMap.delete(id);
+      }
+    }
   }
 
   updateHUD() {
