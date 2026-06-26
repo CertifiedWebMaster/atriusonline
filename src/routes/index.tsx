@@ -5,17 +5,18 @@ export const Route = createFileRoute("/")({
     meta: [
       { title: "Homeland Invasion - Atrius City" },
       { name: "description", content: "Top-down 2D city RPG set in Atrius City." },
-      { property: "og:title", content: "Homeland Invasion - Atrius City" },
-      { property: "og:description", content: "Top-down 2D city RPG set in Atrius City." },
     ],
   }),
   component: Index,
 });
 
 function Index() {
+  const url = import.meta.env.VITE_SUPABASE_URL ?? "";
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "";
+  const src = `/play.html?sb_url=${encodeURIComponent(url)}&sb_key=${encodeURIComponent(key)}`;
   return (
     <iframe
-      src="/play.html"
+      src={src}
       title="Homeland Invasion"
       style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0 }}
     />
