@@ -993,12 +993,16 @@ class GameScene extends Phaser.Scene {
       }
     });
 
-    // Auto-regen HP
+    // Auto-regen HP (server-authoritative when MP is connected)
     this.lastAutoHP += delta;
     if (this.lastAutoHP > 3000) {
       this.lastAutoHP = 0;
       if (this.playerHP < this.playerMaxHP) {
-        this.playerHP = Math.min(this.playerMaxHP, this.playerHP + 1);
+        if (window.MP && window.MP.ready) {
+          window.MP.applyHpDelta(1);
+        } else {
+          this.playerHP = Math.min(this.playerMaxHP, this.playerHP + 1);
+        }
       }
     }
 
