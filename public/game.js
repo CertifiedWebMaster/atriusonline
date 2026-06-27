@@ -1335,5 +1335,6 @@ window.addEventListener('resize', () => {
 });
 
 window.gameInstance = new Phaser.Game(config);
+window.__game = window.gameInstance;
 
 })();
