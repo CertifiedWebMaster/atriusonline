@@ -199,6 +199,8 @@
       if (error) return null;
       if (data && data.length > 0) {
         window.MP.serverHP = { hp: data[0].hp, max_hp: data[0].max_hp };
+        window.MP.lastReconcileAt = Date.now();
+        window.MP.lastReconcileSource = 'rpc';
         return window.MP.serverHP;
       }
     } catch (e) { /* ignore */ }
