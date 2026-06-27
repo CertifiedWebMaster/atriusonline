@@ -531,6 +531,8 @@ class GameScene extends Phaser.Scene {
   }
 
   handleClick(ptr) {
+    // Block firing until the server has assigned a spawn (initial join + reconnect).
+    if (window.MP && !window.MP.spawnConfirmed) return;
     // With a gun equipped, clicking the screen shoots toward the clicked point
     if (!this.gun || !this.player) return;
     const dx = ptr.worldX - this.player.x;
