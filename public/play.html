@@ -690,6 +690,38 @@ body.menus-hidden #controls-help {
 
   <!-- Phaser Game Canvas -->
   <div id="phaser-game"></div>
+
+  <!-- Spawn-confirm banner (shown briefly when server assigns spawn) -->
+  <div id="spawn-banner" style="
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    background:rgba(0,0,0,0.85); border:2px solid #44dd44; color:#fff;
+    padding:14px 22px; border-radius:6px; font-family:'Courier New',monospace;
+    font-size:13px; z-index:50; pointer-events:none; display:none;
+    box-shadow:0 0 24px rgba(68,221,68,0.5); text-align:center;">
+    <div id="spawn-banner-title" style="color:#44dd44; font-weight:bold; font-size:14px; margin-bottom:4px;">Connecting to server…</div>
+    <div id="spawn-banner-sub" style="color:#aaccff; font-size:11px;">Waiting for spawn assignment</div>
+  </div>
+
+  <!-- MP Debug panel -->
+  <div id="mp-debug" style="
+    position:absolute; top:120px; right:4px; width:220px;
+    background:rgba(10,10,40,0.92); border:1px solid #4488cc;
+    color:#aaccff; font:10px/1.4 'Courier New',monospace;
+    padding:6px 8px; z-index:15; pointer-events:auto; border-radius:3px;">
+    <div style="color:#aaccff; font-weight:bold; border-bottom:1px solid #2255aa; padding-bottom:2px; margin-bottom:4px; display:flex; justify-content:space-between;">
+      <span>MP DEBUG</span>
+      <span id="mp-debug-toggle" style="cursor:pointer; color:#ff9966;">[hide]</span>
+    </div>
+    <div id="mp-debug-body">
+      <div>Conn: <span id="mp-d-conn" style="color:#ff6666;">offline</span></div>
+      <div>Spawn: <span id="mp-d-spawn" style="color:#ff6666;">pending</span></div>
+      <div>Client HP: <span id="mp-d-chp" style="color:#fff;">—</span></div>
+      <div>Server HP: <span id="mp-d-shp" style="color:#fff;">—</span></div>
+      <div>Δ desync: <span id="mp-d-delta" style="color:#44dd44;">0</span></div>
+      <div>Last reconcile: <span id="mp-d-last" style="color:#ffcc44;">never</span></div>
+      <div>Remotes: <span id="mp-d-rem" style="color:#fff;">0</span></div>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.60.0/phaser.min.js"
@@ -702,6 +734,36 @@ body.menus-hidden #controls-help {
 <script>
 let currentChatTab = 'World';
 let chatMessages = [];
+
+// Spawn-confirm banner
+window.showSpawnBanner = function (title, sub, holdMs) {
+  const el = document.getElementById('spawn-banner');
+  const t = document.getElementById('spawn-banner-title');
+  const s = document.getElementById('spawn-banner-sub');
+  if (!el) return;
+  if (title) t.textContent = title;
+  if (sub != null) s.textContent = sub;
+  el.style.display = 'block';
+  if (holdMs && holdMs > 0) {
+    clearTimeout(window._spawnBannerTimer);
+    window._spawnBannerTimer = setTimeout(() => { el.style.display = 'none'; }, holdMs);
+  }
+};
+window.hideSpawnBanner = function () {
+  const el = document.getElementById('spawn-banner');
+  if (el) el.style.display = 'none';
+};
+
+// MP debug toggle
+(function(){
+  const btn = document.getElementById('mp-debug-toggle');
+  const body = document.getElementById('mp-debug-body');
+  if (btn && body) btn.addEventListener('click', () => {
+    const hidden = body.style.display === 'none';
+    body.style.display = hidden ? 'block' : 'none';
+    btn.textContent = hidden ? '[hide]' : '[show]';
+  });
+})();
 
 function togglePopup(id) {
   const p = document.getElementById(id);

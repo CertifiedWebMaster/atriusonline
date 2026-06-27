@@ -12,10 +12,15 @@
   window.MP_REMOTE = new Map();
   window.MP = {
     ready: false,
+    spawnConfirmed: false,         // true after server assigns spawn (initial or resync)
+    spawnSeq: 0,                   // bumped each (re)spawn so the game can detect it
     selfId: 'p_' + Math.random().toString(36).slice(2, 10),
     name: 'Soldier-' + Math.floor(Math.random() * 9000 + 1000),
-    spawnTarget: null, // { x, y, name } from server, set before ready=true
-    serverHP: null,    // { hp, max_hp } authoritative
+    spawnTarget: null,             // { x, y, name } from server, set before ready=true
+    serverHP: null,                // { hp, max_hp } authoritative
+    lastReconcileAt: null,         // wall-clock ms of last self-HP reconcile from server
+    lastReconcileSource: null,     // 'rpc' | 'realtime' | 'resync'
+    connState: 'offline',          // 'offline' | 'connecting' | 'online' | 'reconnecting'
     send: function () {},
     applyHpDelta: async function () {},
   };
@@ -54,28 +59,57 @@
   });
 
   // ---- Server-authoritative session row + HP reconciliation ----
-  async function ensureSessionRow() {
+  // isReconnect: when true, we re-pull spawn target from server and force a fresh HP read.
+  async function ensureSessionRow(isReconnect) {
+    window.MP.spawnConfirmed = false;
     // Pick spawn target from server FIRST so it reflects most recent login across all clients.
     try {
       const { data: spawn } = await client.rpc('get_spawn_target', { p_client_id: window.MP.selfId });
       if (spawn && spawn.length > 0) {
         const s = spawn[0];
         window.MP.spawnTarget = { x: s.x, y: s.y, name: s.name };
+      } else {
+        window.MP.spawnTarget = null;
       }
     } catch (e) { console.warn('[MP] spawn target lookup failed', e); }
 
-    // Upsert our row (initial HP full). x/y default 0; game will write real coords on first tick.
-    await client.from('player_sessions').upsert({
-      client_id: window.MP.selfId,
-      name: window.MP.name,
-      x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
-      y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
-      hp: 100,
-      max_hp: 100,
-      last_seen: new Date().toISOString(),
-    }, { onConflict: 'client_id' });
+    if (isReconnect) {
+      // On reconnect: keep our row, just refresh last_seen so we stay alive, then re-read
+      // authoritative HP from the server (no client-side HP carries over).
+      try {
+        await client.from('player_sessions').update({
+          last_seen: new Date().toISOString(),
+        }).eq('client_id', window.MP.selfId);
+        const { data: rows } = await client.from('player_sessions')
+          .select('hp, max_hp').eq('client_id', window.MP.selfId).limit(1);
+        if (rows && rows.length > 0) {
+          window.MP.serverHP = { hp: rows[0].hp, max_hp: rows[0].max_hp };
+        } else {
+          // Row was GC'd while we were gone — re-insert fresh.
+          await client.from('player_sessions').upsert({
+            client_id: window.MP.selfId, name: window.MP.name,
+            x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
+            y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
+            hp: 100, max_hp: 100, last_seen: new Date().toISOString(),
+          }, { onConflict: 'client_id' });
+          window.MP.serverHP = { hp: 100, max_hp: 100 };
+        }
+      } catch (e) { console.warn('[MP] resync read failed', e); }
+    } else {
+      // Initial join — upsert with full HP.
+      await client.from('player_sessions').upsert({
+        client_id: window.MP.selfId, name: window.MP.name,
+        x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
+        y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
+        hp: 100, max_hp: 100, last_seen: new Date().toISOString(),
+      }, { onConflict: 'client_id' });
+      window.MP.serverHP = { hp: 100, max_hp: 100 };
+    }
 
-    window.MP.serverHP = { hp: 100, max_hp: 100 };
+    window.MP.lastReconcileAt = Date.now();
+    window.MP.lastReconcileSource = isReconnect ? 'resync' : 'rpc';
+    window.MP.spawnConfirmed = true;
+    window.MP.spawnSeq++;
   }
 
   // Reconcile HP for any session row that changes (self + remotes).
@@ -91,24 +125,39 @@
       }
       if (row.client_id === window.MP.selfId) {
         window.MP.serverHP = { hp: row.hp, max_hp: row.max_hp };
+        window.MP.lastReconcileAt = Date.now();
+        window.MP.lastReconcileSource = 'realtime';
         return;
       }
       const prev = window.MP_REMOTE.get(row.client_id) || {};
       prev.hp = row.hp;
       prev.maxHp = row.max_hp;
       prev.name = prev.name || row.name;
-      // don't overwrite x/y/t from broadcast — DB lags
       window.MP_REMOTE.set(row.client_id, prev);
     }
   );
   sessionsChannel.subscribe();
 
+  // ---- Connection lifecycle (reconnect-aware) ----
+  let everConnected = false;
   channel.subscribe(async (status) => {
     if (status === 'SUBSCRIBED') {
-      await channel.track({ id: window.MP.selfId, name: window.MP.name });
-      await ensureSessionRow();
-      window.MP.ready = true;
-      console.log('[MP] connected as', window.MP.name, 'spawnTarget=', window.MP.spawnTarget);
+      const reconnect = everConnected;
+      everConnected = true;
+      window.MP.connState = reconnect ? 'reconnecting' : 'connecting';
+      try {
+        await channel.track({ id: window.MP.selfId, name: window.MP.name });
+        await ensureSessionRow(reconnect);
+        window.MP.ready = true;
+        window.MP.connState = 'online';
+        console.log('[MP]', reconnect ? 'reconnected' : 'connected',
+          'as', window.MP.name, 'spawnTarget=', window.MP.spawnTarget);
+      } catch (e) { console.warn('[MP] subscribe handler failed', e); }
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      window.MP.ready = false;
+      window.MP.spawnConfirmed = false;
+      window.MP.connState = 'reconnecting';
+      console.warn('[MP] channel status =', status, '— supabase-js will auto-retry');
     }
   });
 
@@ -150,6 +199,8 @@
       if (error) return null;
       if (data && data.length > 0) {
         window.MP.serverHP = { hp: data[0].hp, max_hp: data[0].max_hp };
+        window.MP.lastReconcileAt = Date.now();
+        window.MP.lastReconcileSource = 'rpc';
         return window.MP.serverHP;
       }
     } catch (e) { /* ignore */ }

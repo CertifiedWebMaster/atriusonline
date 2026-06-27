@@ -531,6 +531,8 @@ class GameScene extends Phaser.Scene {
   }
 
   handleClick(ptr) {
+    // Block firing until the server has assigned a spawn (initial join + reconnect).
+    if (window.MP && !window.MP.spawnConfirmed) return;
     // With a gun equipped, clicking the screen shoots toward the clicked point
     if (!this.gun || !this.player) return;
     const dx = ptr.worldX - this.player.x;
@@ -821,6 +823,9 @@ class GameScene extends Phaser.Scene {
   update(time, delta) {
     if (!this.player || !this.cursors) return;
 
+    // Block all input until server has assigned a spawn (initial join + reconnect).
+    const mpBlocked = window.MP && !window.MP.spawnConfirmed;
+
     // --- STRAFE LOCK: hold S to freeze aim while moving ---
     this.strafeLock = this.keyS.isDown;
     const lock = this.strafeLock;
@@ -852,6 +857,7 @@ class GameScene extends Phaser.Scene {
       }
     }
 
+    if (mpBlocked) { vx = 0; vy = 0; }
     this.player.setVelocity(vx, vy);
 
     // When strafe-locked, sprite faces the locked aim direction; otherwise follows movement
@@ -1038,8 +1044,12 @@ class GameScene extends Phaser.Scene {
     // Server-authoritative spawn: use spawnTarget returned by get_spawn_target RPC
     // (most recently active player across ALL clients, not just ones we've heard
     // a broadcast from). Falls back to most recent broadcast remote.
-    if (window.MP.ready && !this._mpSpawned) {
-      this._mpSpawned = true;
+    // Server-authoritative spawn: applied every time MP.spawnSeq bumps
+    // (initial join AND reconnect). Banner is shown until we apply it.
+    if (window.MP.spawnConfirmed && window.MP.spawnSeq !== this._mpSpawnSeq) {
+      this._mpSpawnSeq = window.MP.spawnSeq;
+      const firstTime = !this._mpSpawnedOnce;
+      this._mpSpawnedOnce = true;
       let target = window.MP.spawnTarget;
       if (!target) {
         const remote = window.MP_REMOTE;
@@ -1051,11 +1061,31 @@ class GameScene extends Phaser.Scene {
           if (newest) target = { x: newest.x, y: newest.y, name: newest.name };
         }
       }
-      if (target && Number.isFinite(target.x) && Number.isFinite(target.y) && (target.x !== 0 || target.y !== 0)) {
+      const haveTarget = target && Number.isFinite(target.x) && Number.isFinite(target.y)
+        && (target.x !== 0 || target.y !== 0);
+      if (haveTarget) {
         this.player.setPosition(target.x + (Math.random() * 24 - 12), target.y + (Math.random() * 24 - 12));
         this.cameras.main.centerOn(this.player.x, this.player.y);
-        if (window.addChat) window.addChat('[System] Spawned near ' + (target.name || 'a player'), 'system');
       }
+      if (window.showSpawnBanner) {
+        const verb = firstTime ? 'Spawn confirmed' : 'Resynced';
+        const sub = haveTarget
+          ? 'Server placed you near ' + (target.name || 'a player')
+          : 'Server assigned default spawn (no other players online)';
+        window.showSpawnBanner('✓ ' + verb, sub, 2200);
+      }
+      if (window.addChat) {
+        window.addChat('[System] ' + (firstTime ? 'Spawned' : 'Resynced')
+          + (haveTarget ? ' near ' + (target.name || 'a player') : ' at default location'), 'system');
+      }
+    }
+
+    // Show "waiting" banner while server hasn't confirmed spawn yet
+    if (!window.MP.spawnConfirmed && !this._mpSpawnedOnce && window.showSpawnBanner) {
+      const sub = window.MP.connState === 'reconnecting'
+        ? 'Reconnecting to server…'
+        : 'Waiting for spawn assignment…';
+      window.showSpawnBanner('Connecting to server…', sub, 0);
     }
 
     // Reconcile own HP from server (authoritative)
@@ -1076,6 +1106,10 @@ class GameScene extends Phaser.Scene {
       maxHp: this.playerMaxHP,
     });
     if (window.MP.heartbeat) window.MP.heartbeat(this.player.x, this.player.y);
+
+    // Update MP debug panel (~5Hz)
+    this._mpDebugT = (this._mpDebugT || 0) + 1;
+    if ((this._mpDebugT % 12) === 0) this.updateMpDebug();
 
     // Reconcile remote sprites
     const remote = window.MP_REMOTE || new Map();
@@ -1124,6 +1158,47 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  updateMpDebug() {
+    const el = (id) => document.getElementById(id);
+    if (!el('mp-debug')) return;
+    const mp = window.MP;
+    const conn = el('mp-d-conn');
+    if (conn) {
+      conn.textContent = mp ? mp.connState : 'disabled';
+      conn.style.color = (mp && mp.connState === 'online') ? '#44dd44'
+        : (mp && mp.connState === 'reconnecting') ? '#ffcc44' : '#ff6666';
+    }
+    const sp = el('mp-d-spawn');
+    if (sp) {
+      sp.textContent = mp && mp.spawnConfirmed ? 'confirmed' : 'pending';
+      sp.style.color = mp && mp.spawnConfirmed ? '#44dd44' : '#ff6666';
+    }
+    if (el('mp-d-chp')) el('mp-d-chp').textContent = this.playerHP + ' / ' + this.playerMaxHP;
+    if (el('mp-d-shp')) {
+      el('mp-d-shp').textContent = (mp && mp.serverHP)
+        ? (mp.serverHP.hp + ' / ' + mp.serverHP.max_hp) : '—';
+    }
+    if (el('mp-d-delta')) {
+      const sHp = mp && mp.serverHP ? mp.serverHP.hp : this.playerHP;
+      const d = this.playerHP - sHp;
+      const node = el('mp-d-delta');
+      node.textContent = (d >= 0 ? '+' : '') + d;
+      node.style.color = d === 0 ? '#44dd44' : Math.abs(d) <= 2 ? '#ffcc44' : '#ff4444';
+    }
+    if (el('mp-d-last')) {
+      if (mp && mp.lastReconcileAt) {
+        const ageSec = ((Date.now() - mp.lastReconcileAt) / 1000).toFixed(1);
+        const t = new Date(mp.lastReconcileAt);
+        const hh = String(t.getHours()).padStart(2, '0');
+        const mm = String(t.getMinutes()).padStart(2, '0');
+        const ss = String(t.getSeconds()).padStart(2, '0');
+        el('mp-d-last').textContent = `${hh}:${mm}:${ss} (${ageSec}s ago, ${mp.lastReconcileSource})`;
+      } else {
+        el('mp-d-last').textContent = 'never';
+      }
+    }
+    if (el('mp-d-rem')) el('mp-d-rem').textContent = String(window.MP_REMOTE ? window.MP_REMOTE.size : 0);
+  }
 
   updateHUD() {
     const hpPct = (this.playerHP / this.playerMaxHP * 100).toFixed(0);
