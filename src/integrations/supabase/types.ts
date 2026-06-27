@@ -21,6 +21,9 @@ export type Database = {
           client_id: string
           created_at: string
           deaths: number
+          equipped_accessory: string | null
+          equipped_armor: string | null
+          equipped_weapon: string | null
           hp: number
           inventory: Json
           job: string
@@ -38,6 +41,9 @@ export type Database = {
           client_id: string
           created_at?: string
           deaths?: number
+          equipped_accessory?: string | null
+          equipped_armor?: string | null
+          equipped_weapon?: string | null
           hp?: number
           inventory?: Json
           job?: string
@@ -55,6 +61,9 @@ export type Database = {
           client_id?: string
           created_at?: string
           deaths?: number
+          equipped_accessory?: string | null
+          equipped_armor?: string | null
+          equipped_weapon?: string | null
           hp?: number
           inventory?: Json
           job?: string
@@ -113,6 +122,35 @@ export type Database = {
           max_hp: number
         }[]
       }
+      equip_item: {
+        Args: { p_client_id: string; p_item_id: string; p_slot: string }
+        Returns: {
+          armor: number
+          bounty: number
+          client_id: string
+          created_at: string
+          deaths: number
+          equipped_accessory: string | null
+          equipped_armor: string | null
+          equipped_weapon: string | null
+          hp: number
+          inventory: Json
+          job: string
+          kills: number
+          level: number
+          max_armor: number
+          max_hp: number
+          money: number
+          name: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "player_profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       gc_player_sessions: { Args: never; Returns: undefined }
       get_spawn_target: {
         Args: { p_client_id: string }
@@ -123,6 +161,7 @@ export type Database = {
           y: number
         }[]
       }
+      item_catalog: { Args: never; Returns: Json }
       load_or_create_profile: {
         Args: { p_client_id: string; p_name: string }
         Returns: {
@@ -131,6 +170,38 @@ export type Database = {
           client_id: string
           created_at: string
           deaths: number
+          equipped_accessory: string | null
+          equipped_armor: string | null
+          equipped_weapon: string | null
+          hp: number
+          inventory: Json
+          job: string
+          kills: number
+          level: number
+          max_armor: number
+          max_hp: number
+          money: number
+          name: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "player_profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      pickup_item: {
+        Args: { p_client_id: string; p_item_id: string; p_qty?: number }
+        Returns: {
+          armor: number
+          bounty: number
+          client_id: string
+          created_at: string
+          deaths: number
+          equipped_accessory: string | null
+          equipped_armor: string | null
+          equipped_weapon: string | null
           hp: number
           inventory: Json
           job: string
