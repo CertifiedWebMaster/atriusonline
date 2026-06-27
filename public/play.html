@@ -735,6 +735,36 @@ body.menus-hidden #controls-help {
 let currentChatTab = 'World';
 let chatMessages = [];
 
+// Spawn-confirm banner
+window.showSpawnBanner = function (title, sub, holdMs) {
+  const el = document.getElementById('spawn-banner');
+  const t = document.getElementById('spawn-banner-title');
+  const s = document.getElementById('spawn-banner-sub');
+  if (!el) return;
+  if (title) t.textContent = title;
+  if (sub != null) s.textContent = sub;
+  el.style.display = 'block';
+  if (holdMs && holdMs > 0) {
+    clearTimeout(window._spawnBannerTimer);
+    window._spawnBannerTimer = setTimeout(() => { el.style.display = 'none'; }, holdMs);
+  }
+};
+window.hideSpawnBanner = function () {
+  const el = document.getElementById('spawn-banner');
+  if (el) el.style.display = 'none';
+};
+
+// MP debug toggle
+(function(){
+  const btn = document.getElementById('mp-debug-toggle');
+  const body = document.getElementById('mp-debug-body');
+  if (btn && body) btn.addEventListener('click', () => {
+    const hidden = body.style.display === 'none';
+    body.style.display = hidden ? 'block' : 'none';
+    btn.textContent = hidden ? '[hide]' : '[show]';
+  });
+})();
+
 function togglePopup(id) {
   const p = document.getElementById(id);
   if (!p) return;
