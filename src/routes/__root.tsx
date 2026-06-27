@@ -89,6 +89,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:description", content: "2D MMORPG Online Shooter" },
       { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/97d1057e-aa71-4bd2-bb69-fe5ba0ca8724" },
       { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/97d1057e-aa71-4bd2-bb69-fe5ba0ca8724" },
+      { name: "google-site-verification", content: "4GtFXW5tTgmjqSzAvfmb38dBFzs7xcINURnbqkKHY3Q" },
     ],
     links: [
       {
