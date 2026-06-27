@@ -275,6 +275,65 @@
     window.MP.saveProfile({ name: newName });
   };
 
+  // ---- Equipment slots (server-authoritative) ----
+  // slot: 'armor' | 'weapon' | 'accessory'; itemId: catalog key or null to unequip
+  window.MP.equip = async function (slot, itemId) {
+    try {
+      const { data, error } = await client.rpc('equip_item', {
+        p_client_id: window.MP.selfId, p_slot: slot, p_item_id: itemId,
+      });
+      if (error) { console.warn('[MP] equip failed', error); return null; }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) {
+        window.MP.profile = row;
+        if (typeof window.onProfileUpdated === 'function') window.onProfileUpdated(row, 'equip');
+      }
+      return row;
+    } catch (e) { console.warn('[MP] equip exception', e); return null; }
+  };
+
+  // ---- Item pickup (atomic server-side, broadcasts via realtime) ----
+  window.MP.pickupItem = async function (itemId, qty) {
+    try {
+      const { data, error } = await client.rpc('pickup_item', {
+        p_client_id: window.MP.selfId, p_item_id: itemId, p_qty: qty || 1,
+      });
+      if (error) { console.warn('[MP] pickup failed', error); return null; }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) {
+        window.MP.profile = row;
+        if (typeof window.onProfileUpdated === 'function') window.onProfileUpdated(row, 'pickup');
+      }
+      // Also broadcast a transient pickup event so other clients can show a toast
+      try {
+        channel.send({
+          type: 'broadcast', event: 'pickup',
+          payload: { id: window.MP.selfId, name: window.MP.name, item: itemId, qty: qty || 1 },
+        });
+      } catch (e) {}
+      return row;
+    } catch (e) { console.warn('[MP] pickup exception', e); return null; }
+  };
+
+  // Listen for remote pickups (for toast notifications)
+  channel.on('broadcast', { event: 'pickup' }, (msg) => {
+    const p = msg.payload;
+    if (!p || p.id === window.MP.selfId) return;
+    if (typeof window.onRemotePickup === 'function') window.onRemotePickup(p);
+  });
+
+  // Profile changes from other tabs / server actions → reconcile locally
+  const profileChannel = client.channel('player_profile_changes');
+  profileChannel.on('postgres_changes',
+    { event: 'UPDATE', schema: 'public', table: 'player_profiles', filter: 'client_id=eq.' + storedId },
+    (payload) => {
+      if (!payload.new) return;
+      window.MP.profile = payload.new;
+      if (typeof window.onProfileUpdated === 'function') window.onProfileUpdated(payload.new, 'realtime');
+    }
+  );
+  profileChannel.subscribe();
+
   // Kick off profile load (independent of channel subscribe).
   loadProfile();
 
