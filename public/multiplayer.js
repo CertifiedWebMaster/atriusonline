@@ -237,6 +237,47 @@
     } catch (e) {}
   });
 
+  // ---- Persistent player profile (HP/armor/level/money/kills/deaths/job/bounty/inventory) ----
+  async function loadProfile() {
+    try {
+      const { data, error } = await client.rpc('load_or_create_profile', {
+        p_client_id: window.MP.selfId, p_name: window.MP.name,
+      });
+      if (error) { console.warn('[MP] profile load failed', error); return; }
+      // RPC returning a composite returns either an object or a 1-row array depending on PostgREST.
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) {
+        window.MP.profile = row;
+        window.MP.profileLoaded = true;
+      }
+    } catch (e) { console.warn('[MP] profile load exception', e); }
+  }
+
+  // Debounced save of profile fields back to the DB.
+  let saveTimer = null, pendingPatch = null;
+  window.MP.saveProfile = function (patch) {
+    if (!patch || typeof patch !== 'object') return;
+    pendingPatch = Object.assign(pendingPatch || {}, patch);
+    if (window.MP.profile) Object.assign(window.MP.profile, patch);
+    if (saveTimer) return;
+    saveTimer = setTimeout(async () => {
+      const body = pendingPatch; pendingPatch = null; saveTimer = null;
+      try {
+        await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+      } catch (e) { /* ignore */ }
+    }, 1500);
+  };
+
+  window.MP.setName = function (newName) {
+    if (!newName) return;
+    window.MP.name = newName;
+    try { localStorage.setItem('hi_player_name', newName); } catch (e) {}
+    window.MP.saveProfile({ name: newName });
+  };
+
+  // Kick off profile load (independent of channel subscribe).
+  loadProfile();
+
   // GC stale remotes (broadcast-only)
   setInterval(() => {
     const cutoff = performance.now() - 5000;
@@ -244,6 +285,7 @@
       if (p.t && p.t < cutoff) window.MP_REMOTE.delete(id);
     }
   }, 2000);
+
 
   // Periodic server-side stale row GC
   setInterval(() => { client.rpc('gc_player_sessions').then(() => {}, () => {}); }, 60000);
