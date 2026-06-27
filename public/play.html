@@ -485,8 +485,13 @@ body.menus-hidden #controls-help {
         </div>
       </div>
       <div id="player-money" style="clear:both;padding-top:2px;">$ <span id="money-val">1,276,985</span></div>
+      <div id="player-stats" style="clear:both;padding-top:2px;font-size:10px;color:#aaccff;line-height:1.4;">
+        <div>Kills: <span id="stat-kills" style="color:#fff;">0</span> · Deaths: <span id="stat-deaths" style="color:#fff;">0</span> · K/D: <span id="stat-kd" style="color:#ffcc44;">0.00</span></div>
+        <div>Job: <span id="stat-job" style="color:#fff;">None</span> · Bounty: $<span id="stat-bounty" style="color:#ff6666;">0</span></div>
+      </div>
     </div>
-    <div id="player-level">Level 8 ⚙</div>
+    <div id="player-level">Level <span id="stat-level">8</span> ⚙</div>
+
     <div id="hide-menu-btn" onclick="toggleMenus()">🔧 Hide Menu</div>
     <div id="player-weapon"><img id="weapon-icon" class="weapon-img" alt="" style="display:none"><span id="weapon-name">🔫 AK-47</span> | <span id="weapon-ammo">30 / 30</span></div>
 
