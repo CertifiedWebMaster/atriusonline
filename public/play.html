@@ -120,14 +120,14 @@ canvas { display: block; }
 #minimap {
   position: absolute;
   bottom: 4px; left: 4px;
-  width: 140px; height: 110px;
+  width: 160px; height: 132px;
   background: #050505;
   border: 2px solid #222;
   border-radius: 3px;
   pointer-events: auto;
   overflow: hidden;
 }
-#minimap canvas { width: 100%; height: 100%; }
+#minimap canvas { width: 100%; height: 100%; display: block; }
 #minimap-label {
   position: absolute;
   top: 2px; left: 50%;
@@ -135,8 +135,39 @@ canvas { display: block; }
   font-size: 8px;
   color: #ff7733;
   background: rgba(0,0,0,0.5);
-  padding: 0 2px;
+  padding: 0 3px;
   pointer-events: none;
+  letter-spacing: 0.5px;
+}
+#minimap-mode-btn {
+  position: absolute;
+  top: 2px; right: 2px;
+  font-size: 8px;
+  color: #ffcc66;
+  background: rgba(0,0,0,0.6);
+  border: 1px solid #553311;
+  padding: 1px 4px;
+  cursor: pointer;
+  border-radius: 2px;
+  user-select: none;
+}
+#minimap-mode-btn:hover { color: #fff; border-color: #ff7733; }
+#minimap-legend {
+  position: absolute;
+  bottom: 1px; left: 2px; right: 2px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 7px;
+  color: #ddd;
+  background: rgba(0,0,0,0.55);
+  padding: 1px 3px;
+  pointer-events: none;
+  letter-spacing: 0.3px;
+}
+#minimap-legend .lg { display: flex; align-items: center; gap: 2px; }
+#minimap-legend .sw {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.6) inset;
 }
 
 /* CHAT WINDOW */
@@ -507,8 +538,14 @@ body.menus-hidden #controls-help {
 
     <!-- Minimap -->
     <div id="minimap">
-      <canvas id="minimap-canvas" width="140" height="110"></canvas>
+      <canvas id="minimap-canvas" width="160" height="132"></canvas>
       <div id="minimap-label">THERMAL</div>
+      <div id="minimap-mode-btn" onclick="toggleMinimapMode()" title="Toggle thermal / normal">THERMAL ▾</div>
+      <div id="minimap-legend">
+        <span class="lg"><span class="sw" id="lg-sw-player"></span>You</span>
+        <span class="lg"><span class="sw" id="lg-sw-remote"></span>Players</span>
+        <span class="lg"><span class="sw" id="lg-sw-npc"></span>NPCs</span>
+      </div>
     </div>
 
     <!-- Chat Window -->
@@ -1034,54 +1071,100 @@ setInterval(() => {
   }
 }, 5000);
 
-// Minimap update — thermal/heat-signature view. All living entities render
-// as soft radial "heat blobs" with a hot core. No pulsing or glowing UI chrome.
+// Minimap — supports two render modes:
+//   'thermal' : heat-signature radial blobs (default)
+//   'normal'  : flat colored dots (green=you, lime=other players, blue=NPCs)
+// No pulsing or animated chrome in either mode.
+window.minimapMode = (function(){
+  try { return localStorage.getItem('hi_minimap_mode') || 'thermal'; } catch(_) { return 'thermal'; }
+})();
+
+function applyMinimapModeUI() {
+  const label = document.getElementById('minimap-label');
+  const btn = document.getElementById('minimap-mode-btn');
+  const swPlayer = document.getElementById('lg-sw-player');
+  const swRemote = document.getElementById('lg-sw-remote');
+  const swNpc = document.getElementById('lg-sw-npc');
+  if (!label || !btn) return;
+  if (window.minimapMode === 'thermal') {
+    label.textContent = 'THERMAL';
+    label.style.color = '#ff7733';
+    btn.textContent = 'THERMAL ▾';
+    if (swPlayer) swPlayer.style.background = 'radial-gradient(circle,#fff,#ffaa44 60%,#661100)';
+    if (swRemote) swRemote.style.background = 'radial-gradient(circle,#fff,#ff6622 60%,#440000)';
+    if (swNpc)    swNpc.style.background    = 'radial-gradient(circle,#fff,#ffcc66 60%,#552200)';
+  } else {
+    label.textContent = 'GPS';
+    label.style.color = '#66ccff';
+    btn.textContent = 'NORMAL ▾';
+    if (swPlayer) swPlayer.style.background = '#22ff44';
+    if (swRemote) swRemote.style.background = '#66ff88';
+    if (swNpc)    swNpc.style.background    = '#3388ff';
+  }
+}
+window.toggleMinimapMode = function() {
+  window.minimapMode = (window.minimapMode === 'thermal') ? 'normal' : 'thermal';
+  try { localStorage.setItem('hi_minimap_mode', window.minimapMode); } catch(_) {}
+  applyMinimapModeUI();
+};
+document.addEventListener('DOMContentLoaded', applyMinimapModeUI);
+setTimeout(applyMinimapModeUI, 50);
+
 window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes, pickups) {
   const canvas = document.getElementById('minimap-canvas');
+  if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  // Cold background
-  ctx.fillStyle = '#050505';
-  ctx.fillRect(0, 0, W, H);
-  // Faint scan grid
-  ctx.strokeStyle = 'rgba(80,40,20,0.35)';
-  ctx.lineWidth = 0.5;
-  for (let i = 0; i < W; i += 14) {
-    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke();
-  }
-  for (let i = 0; i < H; i += 14) {
-    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(W, i); ctx.stroke();
-  }
   const sx = W / mapW, sy = H / mapH;
+  const mode = window.minimapMode || 'thermal';
 
-  // Heat-signature blob: outer warm halo + hot core (no animation/pulse).
-  function drawHeat(px, py, intensity) {
-    const r = 5 * intensity;
-    const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
-    grad.addColorStop(0.0, 'rgba(255,255,200,0.95)');
-    grad.addColorStop(0.35, 'rgba(255,140,40,0.75)');
-    grad.addColorStop(0.7, 'rgba(200,40,20,0.35)');
-    grad.addColorStop(1.0, 'rgba(120,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
-    // Hot core
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(px, py, 1.2, 0, Math.PI * 2); ctx.fill();
+  if (mode === 'thermal') {
+    ctx.fillStyle = '#050505';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(80,40,20,0.35)';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < W; i += 14) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke(); }
+    for (let i = 0; i < H; i += 14) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(W, i); ctx.stroke(); }
+    function drawHeat(px, py, intensity) {
+      const r = 5 * intensity;
+      const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
+      grad.addColorStop(0.0, 'rgba(255,255,200,0.95)');
+      grad.addColorStop(0.35, 'rgba(255,140,40,0.75)');
+      grad.addColorStop(0.7, 'rgba(200,40,20,0.35)');
+      grad.addColorStop(1.0, 'rgba(120,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(px, py, 1.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (npcs)    for (const n of npcs)    drawHeat(n.x * sx, n.y * sy, 1.0);
+    if (remotes) for (const r of remotes) drawHeat(r.x * sx, r.y * sy, 1.4);
+    drawHeat(playerX * sx, playerY * sy, 1.6);
+    ctx.restore();
+  } else {
+    // Normal GPS view — flat colored dots, no animation.
+    ctx.fillStyle = '#0a1622';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(80,140,200,0.25)';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < W; i += 14) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke(); }
+    for (let i = 0; i < H; i += 14) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(W, i); ctx.stroke(); }
+    function dot(px, py, color, r) {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    }
+    if (npcs)    for (const n of npcs)    dot(n.x * sx, n.y * sy, '#3388ff', 2);
+    if (remotes) for (const r of remotes) dot(r.x * sx, r.y * sy, '#66ff88', 2.4);
+    // Local player — bright green with outline
+    const lx = playerX * sx, ly = playerY * sy;
+    ctx.fillStyle = '#22ff44';
+    ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  // NPCs as heat signatures
-  if (npcs && npcs.length) {
-    for (const n of npcs) drawHeat(n.x * sx, n.y * sy, 1.0);
-  }
-  // Remote live players as heat signatures (slightly hotter)
-  if (remotes && remotes.length) {
-    for (const r of remotes) drawHeat(r.x * sx, r.y * sy, 1.4);
-  }
-  // Local player
-  drawHeat(playerX * sx, playerY * sy, 1.6);
-  ctx.restore();
 };
 
 
