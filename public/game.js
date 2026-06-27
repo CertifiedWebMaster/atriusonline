@@ -283,6 +283,10 @@ class GameScene extends Phaser.Scene {
     this.worldNPCs = [];
     this.spawnWorldNPCs();
 
+    // World pickups (collectible items) — picked up via server RPC, broadcasts to all clients
+    this.worldPickups = [];
+    this.spawnWorldPickups();
+
     console.log('Game started! Player at', PLAYER_START_X, PLAYER_START_Y);
 
     // Announce
