@@ -1035,7 +1035,7 @@ setInterval(() => {
 }, 5000);
 
 // Minimap update (called from game). NPCs = blue dots, remote live players = green dots.
-window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes) {
+window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes, pickups) {
   const canvas = document.getElementById('minimap-canvas');
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#0a1a0a';
@@ -1050,6 +1050,20 @@ window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes) {
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(100, i); ctx.stroke();
   }
   const sx = 100 / mapW, sy = 80 / mapH;
+  // Pickup items — glowing colored dots (drawn under entities)
+  if (pickups && pickups.length) {
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+    for (const p of pickups) {
+      const hex = '#' + (p.color || 0xffff66).toString(16).padStart(6, '0');
+      ctx.save();
+      ctx.globalAlpha = 0.35 + 0.35 * pulse;
+      ctx.fillStyle = hex;
+      ctx.beginPath(); ctx.arc(p.x * sx, p.y * sy, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(p.x * sx, p.y * sy, 1.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
   // NPC dots — blue
   if (npcs && npcs.length) {
     ctx.fillStyle = '#3aa0ff';
