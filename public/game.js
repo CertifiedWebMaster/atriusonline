@@ -1088,11 +1088,46 @@ class GameScene extends Phaser.Scene {
       window.showSpawnBanner('Connecting to server…', sub, 0);
     }
 
+    // Hydrate persistent profile (HP/armor/level/money/kills/deaths/job/bounty) once on load.
+    if (window.MP.profileLoaded && !this._profileApplied) {
+      this._profileApplied = true;
+      const p = window.MP.profile;
+      if (p) {
+        this.playerHP = p.hp;
+        this.playerMaxHP = p.max_hp;
+        this.playerArmor = p.armor;
+        this.playerMaxArmor = p.max_armor;
+        this.playerLevel = p.level;
+        this.playerMoney = Number(p.money) || 0;
+        this.playerKills = p.kills || 0;
+        this.playerDeaths = p.deaths || 0;
+        this.playerJob = p.job || 'None';
+        this.playerBounty = Number(p.bounty) || 0;
+        this.playerInventory = p.inventory || {};
+      }
+    }
+
     // Reconcile own HP from server (authoritative)
     if (window.MP.serverHP) {
       this.playerHP = window.MP.serverHP.hp;
       this.playerMaxHP = window.MP.serverHP.max_hp;
     }
+
+    // Persist drifting stats (debounced inside MP.saveProfile)
+    if (window.MP.saveProfile && this._profileApplied) {
+      this._profileSaveT = (this._profileSaveT || 0) + 1;
+      if ((this._profileSaveT % 180) === 0) {
+        window.MP.saveProfile({
+          hp: this.playerHP, max_hp: this.playerMaxHP,
+          armor: this.playerArmor, max_armor: this.playerMaxArmor,
+          level: this.playerLevel, money: this.playerMoney,
+          kills: this.playerKills || 0, deaths: this.playerDeaths || 0,
+          job: this.playerJob || 'None', bounty: this.playerBounty || 0,
+          inventory: this.playerInventory || {},
+        });
+      }
+    }
+
 
     // Broadcast local player state
     window.MP.send({
