@@ -14,13 +14,61 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      player_sessions: {
+        Row: {
+          client_id: string
+          created_at: string
+          hp: number
+          last_seen: string
+          max_hp: number
+          name: string
+          x: number
+          y: number
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          hp?: number
+          last_seen?: string
+          max_hp?: number
+          name?: string
+          x?: number
+          y?: number
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          hp?: number
+          last_seen?: string
+          max_hp?: number
+          name?: string
+          x?: number
+          y?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      apply_hp_delta: {
+        Args: { p_client_id: string; p_delta: number }
+        Returns: {
+          hp: number
+          max_hp: number
+        }[]
+      }
+      gc_player_sessions: { Args: never; Returns: undefined }
+      get_spawn_target: {
+        Args: { p_client_id: string }
+        Returns: {
+          client_id: string
+          name: string
+          x: number
+          y: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

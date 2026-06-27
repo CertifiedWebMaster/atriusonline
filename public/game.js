@@ -993,12 +993,16 @@ class GameScene extends Phaser.Scene {
       }
     });
 
-    // Auto-regen HP
+    // Auto-regen HP (server-authoritative when MP is connected)
     this.lastAutoHP += delta;
     if (this.lastAutoHP > 3000) {
       this.lastAutoHP = 0;
       if (this.playerHP < this.playerMaxHP) {
-        this.playerHP = Math.min(this.playerMaxHP, this.playerHP + 1);
+        if (window.MP && window.MP.ready) {
+          window.MP.applyHpDelta(1);
+        } else {
+          this.playerHP = Math.min(this.playerMaxHP, this.playerHP + 1);
+        }
       }
     }
 
@@ -1031,22 +1035,33 @@ class GameScene extends Phaser.Scene {
     if (!window.MP) return;
     if (!this.remoteMap) this.remoteMap = new Map();
 
-    // Spawn on most recently active remote player the first time MP is ready
+    // Server-authoritative spawn: use spawnTarget returned by get_spawn_target RPC
+    // (most recently active player across ALL clients, not just ones we've heard
+    // a broadcast from). Falls back to most recent broadcast remote.
     if (window.MP.ready && !this._mpSpawned) {
       this._mpSpawned = true;
-      const remote = window.MP_REMOTE;
-      if (remote && remote.size > 0) {
-        let newest = null;
-        for (const p of remote.values()) {
-          if (!newest || (p.t || 0) > (newest.t || 0)) newest = p;
-        }
-        if (newest && Number.isFinite(newest.x) && Number.isFinite(newest.y)) {
-          // Offset slightly so we don't perfectly overlap
-          this.player.setPosition(newest.x + (Math.random() * 24 - 12), newest.y + (Math.random() * 24 - 12));
-          this.cameras.main.centerOn(this.player.x, this.player.y);
-          if (window.addChat) window.addChat('[System] Spawned near ' + (newest.name || 'a player'), 'system');
+      let target = window.MP.spawnTarget;
+      if (!target) {
+        const remote = window.MP_REMOTE;
+        if (remote && remote.size > 0) {
+          let newest = null;
+          for (const p of remote.values()) {
+            if (!newest || (p.t || 0) > (newest.t || 0)) newest = p;
+          }
+          if (newest) target = { x: newest.x, y: newest.y, name: newest.name };
         }
       }
+      if (target && Number.isFinite(target.x) && Number.isFinite(target.y) && (target.x !== 0 || target.y !== 0)) {
+        this.player.setPosition(target.x + (Math.random() * 24 - 12), target.y + (Math.random() * 24 - 12));
+        this.cameras.main.centerOn(this.player.x, this.player.y);
+        if (window.addChat) window.addChat('[System] Spawned near ' + (target.name || 'a player'), 'system');
+      }
+    }
+
+    // Reconcile own HP from server (authoritative)
+    if (window.MP.serverHP) {
+      this.playerHP = window.MP.serverHP.hp;
+      this.playerMaxHP = window.MP.serverHP.max_hp;
     }
 
     // Broadcast local player state
@@ -1060,6 +1075,7 @@ class GameScene extends Phaser.Scene {
       hp: this.playerHP,
       maxHp: this.playerMaxHP,
     });
+    if (window.MP.heartbeat) window.MP.heartbeat(this.player.x, this.player.y);
 
     // Reconcile remote sprites
     const remote = window.MP_REMOTE || new Map();
@@ -1155,7 +1171,11 @@ class GameScene extends Phaser.Scene {
       },
       () => {
         const dmg = Math.floor(Math.random()*10+3);
-        this.playerHP = Math.max(1, this.playerHP - dmg);
+        if (window.MP && window.MP.ready) {
+          window.MP.applyHpDelta(-dmg);
+        } else {
+          this.playerHP = Math.max(1, this.playerHP - dmg);
+        }
         if (window.addChat) window.addChat('[World] death_striker: got em!', 'kill');
         if (window.addKillFeed) window.addKillFeed(`death_striker shot *TheJames for -${dmg}`);
       }
