@@ -652,6 +652,10 @@ class GameScene extends Phaser.Scene {
         if (window.addChat) window.addChat('[World] ' + npc._name + ': ugh...', 'kill');
         const reward = Math.floor(Math.random() * 200 + 100);
         this.playerMoney += reward;
+        this.playerKills = (this.playerKills || 0) + 1;
+        if (window.MP && window.MP.saveProfile) {
+          window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
+        }
         if (window.addChat) window.addChat(`[System] +$${reward} kill reward`, 'system');
         // Respawn NPC
         npc._hp = 60 + Math.floor(Math.random()*40);
