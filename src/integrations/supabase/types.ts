@@ -14,6 +14,60 @@ export type Database = {
   }
   public: {
     Tables: {
+      player_profiles: {
+        Row: {
+          armor: number
+          bounty: number
+          client_id: string
+          created_at: string
+          deaths: number
+          hp: number
+          inventory: Json
+          job: string
+          kills: number
+          level: number
+          max_armor: number
+          max_hp: number
+          money: number
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          armor?: number
+          bounty?: number
+          client_id: string
+          created_at?: string
+          deaths?: number
+          hp?: number
+          inventory?: Json
+          job?: string
+          kills?: number
+          level?: number
+          max_armor?: number
+          max_hp?: number
+          money?: number
+          name?: string
+          updated_at?: string
+        }
+        Update: {
+          armor?: number
+          bounty?: number
+          client_id?: string
+          created_at?: string
+          deaths?: number
+          hp?: number
+          inventory?: Json
+          job?: string
+          kills?: number
+          level?: number
+          max_armor?: number
+          max_hp?: number
+          money?: number
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       player_sessions: {
         Row: {
           client_id: string
@@ -68,6 +122,32 @@ export type Database = {
           x: number
           y: number
         }[]
+      }
+      load_or_create_profile: {
+        Args: { p_client_id: string; p_name: string }
+        Returns: {
+          armor: number
+          bounty: number
+          client_id: string
+          created_at: string
+          deaths: number
+          hp: number
+          inventory: Json
+          job: string
+          kills: number
+          level: number
+          max_armor: number
+          max_hp: number
+          money: number
+          name: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "player_profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
     }
     Enums: {

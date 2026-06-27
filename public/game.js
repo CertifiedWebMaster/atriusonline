@@ -193,6 +193,11 @@ class GameScene extends Phaser.Scene {
     this.playerMoney = 1276985;
     this.playerLevel = 8;
     this.playerXP = 35;
+    this.playerKills = 0;
+    this.playerDeaths = 0;
+    this.playerJob = 'None';
+    this.playerBounty = 0;
+    this.playerInventory = {};
     this.moveAnimTimer = 0;
     this.moveFrame = 0;
     this.idleAnimTimer = 0;
@@ -647,6 +652,10 @@ class GameScene extends Phaser.Scene {
         if (window.addChat) window.addChat('[World] ' + npc._name + ': ugh...', 'kill');
         const reward = Math.floor(Math.random() * 200 + 100);
         this.playerMoney += reward;
+        this.playerKills = (this.playerKills || 0) + 1;
+        if (window.MP && window.MP.saveProfile) {
+          window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
+        }
         if (window.addChat) window.addChat(`[System] +$${reward} kill reward`, 'system');
         // Respawn NPC
         npc._hp = 60 + Math.floor(Math.random()*40);
@@ -1088,11 +1097,46 @@ class GameScene extends Phaser.Scene {
       window.showSpawnBanner('Connecting to server…', sub, 0);
     }
 
+    // Hydrate persistent profile (HP/armor/level/money/kills/deaths/job/bounty) once on load.
+    if (window.MP.profileLoaded && !this._profileApplied) {
+      this._profileApplied = true;
+      const p = window.MP.profile;
+      if (p) {
+        this.playerHP = p.hp;
+        this.playerMaxHP = p.max_hp;
+        this.playerArmor = p.armor;
+        this.playerMaxArmor = p.max_armor;
+        this.playerLevel = p.level;
+        this.playerMoney = Number(p.money) || 0;
+        this.playerKills = p.kills || 0;
+        this.playerDeaths = p.deaths || 0;
+        this.playerJob = p.job || 'None';
+        this.playerBounty = Number(p.bounty) || 0;
+        this.playerInventory = p.inventory || {};
+      }
+    }
+
     // Reconcile own HP from server (authoritative)
     if (window.MP.serverHP) {
       this.playerHP = window.MP.serverHP.hp;
       this.playerMaxHP = window.MP.serverHP.max_hp;
     }
+
+    // Persist drifting stats (debounced inside MP.saveProfile)
+    if (window.MP.saveProfile && this._profileApplied) {
+      this._profileSaveT = (this._profileSaveT || 0) + 1;
+      if ((this._profileSaveT % 180) === 0) {
+        window.MP.saveProfile({
+          hp: this.playerHP, max_hp: this.playerMaxHP,
+          armor: this.playerArmor, max_armor: this.playerMaxArmor,
+          level: this.playerLevel, money: this.playerMoney,
+          kills: this.playerKills || 0, deaths: this.playerDeaths || 0,
+          job: this.playerJob || 'None', bounty: this.playerBounty || 0,
+          inventory: this.playerInventory || {},
+        });
+      }
+    }
+
 
     // Broadcast local player state
     window.MP.send({
@@ -1209,6 +1253,16 @@ class GameScene extends Phaser.Scene {
     if (el('hp-text')) el('hp-text').textContent = this.playerHP + '/' + this.playerMaxHP;
     if (el('armor-text')) el('armor-text').textContent = this.playerArmor + '/' + this.playerMaxArmor;
     if (el('money-val')) el('money-val').textContent = this.playerMoney.toLocaleString();
+    if (el('stat-kills')) el('stat-kills').textContent = String(this.playerKills || 0);
+    if (el('stat-deaths')) el('stat-deaths').textContent = String(this.playerDeaths || 0);
+    if (el('stat-kd')) {
+      const d = this.playerDeaths || 0;
+      const kd = d === 0 ? (this.playerKills || 0) : ((this.playerKills || 0) / d);
+      el('stat-kd').textContent = kd.toFixed(2);
+    }
+    if (el('stat-level')) el('stat-level').textContent = String(this.playerLevel);
+    if (el('stat-job')) el('stat-job').textContent = this.playerJob || 'None';
+    if (el('stat-bounty')) el('stat-bounty').textContent = (this.playerBounty || 0).toLocaleString();
     // Weapon name + icon (use the weapon's image if it has one, else its emoji)
     if (el('weapon-name')) {
       const wi = el('weapon-icon');

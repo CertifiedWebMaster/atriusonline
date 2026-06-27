@@ -9,21 +9,40 @@
   const SB_URL = params.get('sb_url');
   const SB_KEY = params.get('sb_key');
 
+  // Stable per-browser client id so player_profiles persists across reloads.
+  let storedId = null, storedName = null;
+  try {
+    storedId = localStorage.getItem('hi_client_id');
+    storedName = localStorage.getItem('hi_player_name');
+  } catch (e) {}
+  if (!storedId) {
+    storedId = 'p_' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+    try { localStorage.setItem('hi_client_id', storedId); } catch (e) {}
+  }
+  if (!storedName) {
+    storedName = 'Soldier-' + Math.floor(Math.random() * 9000 + 1000);
+    try { localStorage.setItem('hi_player_name', storedName); } catch (e) {}
+  }
+
   window.MP_REMOTE = new Map();
   window.MP = {
     ready: false,
     spawnConfirmed: false,         // true after server assigns spawn (initial or resync)
     spawnSeq: 0,                   // bumped each (re)spawn so the game can detect it
-    selfId: 'p_' + Math.random().toString(36).slice(2, 10),
-    name: 'Soldier-' + Math.floor(Math.random() * 9000 + 1000),
+    selfId: storedId,
+    name: storedName,
     spawnTarget: null,             // { x, y, name } from server, set before ready=true
     serverHP: null,                // { hp, max_hp } authoritative
+    profile: null,                 // persisted player_profiles row (loaded on connect)
+    profileLoaded: false,
     lastReconcileAt: null,         // wall-clock ms of last self-HP reconcile from server
     lastReconcileSource: null,     // 'rpc' | 'realtime' | 'resync'
     connState: 'offline',          // 'offline' | 'connecting' | 'online' | 'reconnecting'
     send: function () {},
     applyHpDelta: async function () {},
+    saveProfile: function () {},
   };
+
 
   if (!SB_URL || !SB_KEY || !window.supabase) {
     console.warn('[MP] disabled — missing supabase config or SDK');
@@ -218,6 +237,47 @@
     } catch (e) {}
   });
 
+  // ---- Persistent player profile (HP/armor/level/money/kills/deaths/job/bounty/inventory) ----
+  async function loadProfile() {
+    try {
+      const { data, error } = await client.rpc('load_or_create_profile', {
+        p_client_id: window.MP.selfId, p_name: window.MP.name,
+      });
+      if (error) { console.warn('[MP] profile load failed', error); return; }
+      // RPC returning a composite returns either an object or a 1-row array depending on PostgREST.
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) {
+        window.MP.profile = row;
+        window.MP.profileLoaded = true;
+      }
+    } catch (e) { console.warn('[MP] profile load exception', e); }
+  }
+
+  // Debounced save of profile fields back to the DB.
+  let saveTimer = null, pendingPatch = null;
+  window.MP.saveProfile = function (patch) {
+    if (!patch || typeof patch !== 'object') return;
+    pendingPatch = Object.assign(pendingPatch || {}, patch);
+    if (window.MP.profile) Object.assign(window.MP.profile, patch);
+    if (saveTimer) return;
+    saveTimer = setTimeout(async () => {
+      const body = pendingPatch; pendingPatch = null; saveTimer = null;
+      try {
+        await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+      } catch (e) { /* ignore */ }
+    }, 1500);
+  };
+
+  window.MP.setName = function (newName) {
+    if (!newName) return;
+    window.MP.name = newName;
+    try { localStorage.setItem('hi_player_name', newName); } catch (e) {}
+    window.MP.saveProfile({ name: newName });
+  };
+
+  // Kick off profile load (independent of channel subscribe).
+  loadProfile();
+
   // GC stale remotes (broadcast-only)
   setInterval(() => {
     const cutoff = performance.now() - 5000;
@@ -225,6 +285,7 @@
       if (p.t && p.t < cutoff) window.MP_REMOTE.delete(id);
     }
   }, 2000);
+
 
   // Periodic server-side stale row GC
   setInterval(() => { client.rpc('gc_player_sessions').then(() => {}, () => {}); }, 60000);
