@@ -490,6 +490,62 @@ class GameScene extends Phaser.Scene {
     });
   }
 
+  spawnWorldPickups() {
+    // Scatter collectible items around the player spawn. Each pickup, when collected,
+    // calls the server-authoritative pickup_item RPC; profile is then broadcast to
+    // all relevant clients via the player_profiles realtime subscription.
+    const items = [
+      { id: 'kevlar_vest',    color: 0x4488ff, label: '🦺' },
+      { id: 'tactical_plate', color: 0x44ddaa, label: '🛡️' },
+      { id: 'light_vest',     color: 0x88ccff, label: '🧥' },
+      { id: 'medkit',         color: 0xff4444, label: '➕' },
+      { id: 'scope',          color: 0xffcc44, label: '🔭' },
+      { id: 'm4',             color: 0xaaaaaa, label: '🔫' },
+      { id: 'glock',          color: 0xcccccc, label: '🔫' },
+    ];
+    items.forEach((it, i) => {
+      const angle = (i / items.length) * Math.PI * 2;
+      const r = 180 + (i % 2) * 60;
+      const x = PLAYER_START_X + Math.cos(angle) * r;
+      const y = PLAYER_START_Y + Math.sin(angle) * r;
+      const halo = this.add.circle(x, y, 14, it.color, 0.35).setDepth(80);
+      const dot  = this.add.circle(x, y, 6, it.color, 0.95).setDepth(81)
+        .setStrokeStyle(1, 0xffffff, 0.8);
+      const txt  = this.add.text(x, y - 16, it.label, {
+        fontSize: '14px', fontFamily: 'Arial', stroke: '#000', strokeThickness: 3,
+      }).setOrigin(0.5).setDepth(82);
+      // Gentle pulse
+      this.tweens.add({ targets: halo, alpha: 0.1, duration: 800,
+        yoyo: true, repeat: -1 });
+      this.worldPickups.push({ id: it.id, x, y, halo, dot, txt, taken: false, cooldownUntil: 0 });
+    });
+  }
+
+  tryCollectPickups() {
+    if (!this.player || !this.worldPickups || !window.MP || !window.MP.ready) return;
+    const now = performance.now();
+    if (this._lastPickupCheck && now - this._lastPickupCheck < 120) return;
+    this._lastPickupCheck = now;
+    for (const p of this.worldPickups) {
+      if (p.taken || now < p.cooldownUntil) continue;
+      const dx = this.player.x - p.x, dy = this.player.y - p.y;
+      if (dx * dx + dy * dy < 22 * 22) {
+        p.taken = true;
+        // Fade visuals; respawn after 30s so the world still has things to grab
+        this.tweens.add({ targets: [p.halo, p.dot, p.txt], alpha: 0, duration: 250,
+          onComplete: () => { p.halo.setVisible(false); p.dot.setVisible(false); p.txt.setVisible(false); }
+        });
+        p.cooldownUntil = now + 30000;
+        if (window.collectItem) window.collectItem(p.id, 1);
+        setTimeout(() => {
+          p.taken = false;
+          p.halo.setVisible(true); p.dot.setVisible(true); p.txt.setVisible(true);
+          p.halo.setAlpha(0.35); p.dot.setAlpha(0.95); p.txt.setAlpha(1);
+        }, 30000);
+      }
+    }
+  }
+
   createSimpleNPC(x, y, name, color) {
     const key = '__npc_' + name + '__';
     if (!this.textures.exists(key)) {
