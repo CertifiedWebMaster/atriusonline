@@ -855,6 +855,7 @@ class GameScene extends Phaser.Scene {
       }
     }
 
+    if (mpBlocked) { vx = 0; vy = 0; }
     this.player.setVelocity(vx, vy);
 
     // When strafe-locked, sprite faces the locked aim direction; otherwise follows movement
