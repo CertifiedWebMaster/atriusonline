@@ -1152,8 +1152,49 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  updateMpDebug() {
+    const el = (id) => document.getElementById(id);
+    if (!el('mp-debug')) return;
+    const mp = window.MP;
+    const conn = el('mp-d-conn');
+    if (conn) {
+      conn.textContent = mp ? mp.connState : 'disabled';
+      conn.style.color = (mp && mp.connState === 'online') ? '#44dd44'
+        : (mp && mp.connState === 'reconnecting') ? '#ffcc44' : '#ff6666';
+    }
+    const sp = el('mp-d-spawn');
+    if (sp) {
+      sp.textContent = mp && mp.spawnConfirmed ? 'confirmed' : 'pending';
+      sp.style.color = mp && mp.spawnConfirmed ? '#44dd44' : '#ff6666';
+    }
+    if (el('mp-d-chp')) el('mp-d-chp').textContent = this.playerHP + ' / ' + this.playerMaxHP;
+    if (el('mp-d-shp')) {
+      el('mp-d-shp').textContent = (mp && mp.serverHP)
+        ? (mp.serverHP.hp + ' / ' + mp.serverHP.max_hp) : '—';
+    }
+    if (el('mp-d-delta')) {
+      const sHp = mp && mp.serverHP ? mp.serverHP.hp : this.playerHP;
+      const d = this.playerHP - sHp;
+      const node = el('mp-d-delta');
+      node.textContent = (d >= 0 ? '+' : '') + d;
+      node.style.color = d === 0 ? '#44dd44' : Math.abs(d) <= 2 ? '#ffcc44' : '#ff4444';
+    }
+    if (el('mp-d-last')) {
+      if (mp && mp.lastReconcileAt) {
+        const ageSec = ((Date.now() - mp.lastReconcileAt) / 1000).toFixed(1);
+        const t = new Date(mp.lastReconcileAt);
+        const hh = String(t.getHours()).padStart(2, '0');
+        const mm = String(t.getMinutes()).padStart(2, '0');
+        const ss = String(t.getSeconds()).padStart(2, '0');
+        el('mp-d-last').textContent = `${hh}:${mm}:${ss} (${ageSec}s ago, ${mp.lastReconcileSource})`;
+      } else {
+        el('mp-d-last').textContent = 'never';
+      }
+    }
+    if (el('mp-d-rem')) el('mp-d-rem').textContent = String(window.MP_REMOTE ? window.MP_REMOTE.size : 0);
+  }
 
-  updateHUD() {
+
     const hpPct = (this.playerHP / this.playerMaxHP * 100).toFixed(0);
     const arPct = (this.playerArmor / this.playerMaxArmor * 100).toFixed(0);
     const el = (id) => document.getElementById(id);
