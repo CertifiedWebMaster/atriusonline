@@ -1099,6 +1099,9 @@ class GameScene extends Phaser.Scene {
     // Update HUD elements
     this.updateHUD();
 
+    // World item pickups (server-authoritative)
+    this.tryCollectPickups();
+
     // Multiplayer sync
     this.syncMultiplayer();
 
