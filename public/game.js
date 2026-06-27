@@ -1253,6 +1253,16 @@ class GameScene extends Phaser.Scene {
     if (el('hp-text')) el('hp-text').textContent = this.playerHP + '/' + this.playerMaxHP;
     if (el('armor-text')) el('armor-text').textContent = this.playerArmor + '/' + this.playerMaxArmor;
     if (el('money-val')) el('money-val').textContent = this.playerMoney.toLocaleString();
+    if (el('stat-kills')) el('stat-kills').textContent = String(this.playerKills || 0);
+    if (el('stat-deaths')) el('stat-deaths').textContent = String(this.playerDeaths || 0);
+    if (el('stat-kd')) {
+      const d = this.playerDeaths || 0;
+      const kd = d === 0 ? (this.playerKills || 0) : ((this.playerKills || 0) / d);
+      el('stat-kd').textContent = kd.toFixed(2);
+    }
+    if (el('stat-level')) el('stat-level').textContent = String(this.playerLevel);
+    if (el('stat-job')) el('stat-job').textContent = this.playerJob || 'None';
+    if (el('stat-bounty')) el('stat-bounty').textContent = (this.playerBounty || 0).toLocaleString();
     // Weapon name + icon (use the weapon's image if it has one, else its emoji)
     if (el('weapon-name')) {
       const wi = el('weapon-icon');
