@@ -1,6 +1,7 @@
 // Realtime multiplayer for Homeland Invasion.
-// Anonymous: each tab gets a random id + display name. Broadcasts player state
-// over the 'world' channel and tracks remote players in window.MP_REMOTE.
+// - Broadcasts transient state (pos/pose/frame) over the 'world' channel ~12Hz.
+// - Persists each player in the `player_sessions` table so spawn target and HP
+//   are server-authoritative across all clients.
 (function () {
   'use strict';
 
@@ -8,13 +9,15 @@
   const SB_URL = params.get('sb_url');
   const SB_KEY = params.get('sb_key');
 
-  window.MP_REMOTE = new Map(); // id -> { x, y, facingDir, animPose, frame, flipX, name, t }
+  window.MP_REMOTE = new Map();
   window.MP = {
     ready: false,
     selfId: 'p_' + Math.random().toString(36).slice(2, 10),
     name: 'Soldier-' + Math.floor(Math.random() * 9000 + 1000),
+    spawnTarget: null, // { x, y, name } from server, set before ready=true
+    serverHP: null,    // { hp, max_hp } authoritative
     send: function () {},
-    onJoin: null,
+    applyHpDelta: async function () {},
   };
 
   if (!SB_URL || !SB_KEY || !window.supabase) {
@@ -27,6 +30,7 @@
     realtime: { params: { eventsPerSecond: 20 } },
   });
 
+  // ---- Transient broadcast channel ----
   const channel = client.channel('world', {
     config: { broadcast: { self: false, ack: false }, presence: { key: window.MP.selfId } },
   });
@@ -35,6 +39,10 @@
     const p = msg.payload;
     if (!p || !p.id || p.id === window.MP.selfId) return;
     p.t = performance.now();
+    const prev = window.MP_REMOTE.get(p.id);
+    // Keep last known server HP if broadcast hp missing
+    if (prev && p.hp == null) p.hp = prev.hp;
+    if (prev && p.maxHp == null) p.maxHp = prev.maxHp;
     window.MP_REMOTE.set(p.id, p);
   });
 
@@ -45,19 +53,71 @@
     });
   });
 
+  // ---- Server-authoritative session row + HP reconciliation ----
+  async function ensureSessionRow() {
+    // Pick spawn target from server FIRST so it reflects most recent login across all clients.
+    try {
+      const { data: spawn } = await client.rpc('get_spawn_target', { p_client_id: window.MP.selfId });
+      if (spawn && spawn.length > 0) {
+        const s = spawn[0];
+        window.MP.spawnTarget = { x: s.x, y: s.y, name: s.name };
+      }
+    } catch (e) { console.warn('[MP] spawn target lookup failed', e); }
+
+    // Upsert our row (initial HP full). x/y default 0; game will write real coords on first tick.
+    await client.from('player_sessions').upsert({
+      client_id: window.MP.selfId,
+      name: window.MP.name,
+      x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
+      y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
+      hp: 100,
+      max_hp: 100,
+      last_seen: new Date().toISOString(),
+    }, { onConflict: 'client_id' });
+
+    window.MP.serverHP = { hp: 100, max_hp: 100 };
+  }
+
+  // Reconcile HP for any session row that changes (self + remotes).
+  const sessionsChannel = client.channel('player_sessions_changes');
+  sessionsChannel.on('postgres_changes',
+    { event: '*', schema: 'public', table: 'player_sessions' },
+    (payload) => {
+      const row = payload.new || payload.old;
+      if (!row) return;
+      if (payload.eventType === 'DELETE') {
+        window.MP_REMOTE.delete(row.client_id);
+        return;
+      }
+      if (row.client_id === window.MP.selfId) {
+        window.MP.serverHP = { hp: row.hp, max_hp: row.max_hp };
+        return;
+      }
+      const prev = window.MP_REMOTE.get(row.client_id) || {};
+      prev.hp = row.hp;
+      prev.maxHp = row.max_hp;
+      prev.name = prev.name || row.name;
+      // don't overwrite x/y/t from broadcast — DB lags
+      window.MP_REMOTE.set(row.client_id, prev);
+    }
+  );
+  sessionsChannel.subscribe();
+
   channel.subscribe(async (status) => {
     if (status === 'SUBSCRIBED') {
       await channel.track({ id: window.MP.selfId, name: window.MP.name });
+      await ensureSessionRow();
       window.MP.ready = true;
-      console.log('[MP] connected as', window.MP.name);
+      console.log('[MP] connected as', window.MP.name, 'spawnTarget=', window.MP.spawnTarget);
     }
   });
 
+  // ---- Local broadcast (12Hz) ----
   let lastSent = 0;
   window.MP.send = function (state) {
     if (!window.MP.ready) return;
     const now = performance.now();
-    if (now - lastSent < 80) return; // ~12Hz
+    if (now - lastSent < 80) return;
     lastSent = now;
     channel.send({
       type: 'broadcast',
@@ -66,11 +126,55 @@
     });
   };
 
-  // Garbage-collect stale remotes
+  // ---- DB heartbeat (every ~2s): position + last_seen so spawn target stays fresh ----
+  let lastHeartbeat = 0;
+  window.MP.heartbeat = async function (x, y) {
+    if (!window.MP.ready) return;
+    const now = performance.now();
+    if (now - lastHeartbeat < 2000) return;
+    lastHeartbeat = now;
+    try {
+      await client.from('player_sessions').update({
+        x, y, last_seen: new Date().toISOString(),
+      }).eq('client_id', window.MP.selfId);
+    } catch (e) { /* ignore */ }
+  };
+
+  // ---- Server-authoritative HP adjustment ----
+  window.MP.applyHpDelta = async function (delta) {
+    if (!window.MP.ready) return null;
+    try {
+      const { data, error } = await client.rpc('apply_hp_delta', {
+        p_client_id: window.MP.selfId, p_delta: delta,
+      });
+      if (error) return null;
+      if (data && data.length > 0) {
+        window.MP.serverHP = { hp: data[0].hp, max_hp: data[0].max_hp };
+        return window.MP.serverHP;
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  };
+
+  // Drop our session row on unload
+  window.addEventListener('beforeunload', () => {
+    try {
+      navigator.sendBeacon && navigator.sendBeacon(
+        SB_URL + '/rest/v1/player_sessions?client_id=eq.' + encodeURIComponent(window.MP.selfId),
+        new Blob([''], { type: 'application/json' })
+      );
+      client.from('player_sessions').delete().eq('client_id', window.MP.selfId);
+    } catch (e) {}
+  });
+
+  // GC stale remotes (broadcast-only)
   setInterval(() => {
     const cutoff = performance.now() - 5000;
     for (const [id, p] of window.MP_REMOTE) {
-      if (p.t < cutoff) window.MP_REMOTE.delete(id);
+      if (p.t && p.t < cutoff) window.MP_REMOTE.delete(id);
     }
   }, 2000);
+
+  // Periodic server-side stale row GC
+  setInterval(() => { client.rpc('gc_player_sessions').then(() => {}, () => {}); }, 60000);
 })();
