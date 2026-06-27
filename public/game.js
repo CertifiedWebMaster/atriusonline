@@ -193,6 +193,11 @@ class GameScene extends Phaser.Scene {
     this.playerMoney = 1276985;
     this.playerLevel = 8;
     this.playerXP = 35;
+    this.playerKills = 0;
+    this.playerDeaths = 0;
+    this.playerJob = 'None';
+    this.playerBounty = 0;
+    this.playerInventory = {};
     this.moveAnimTimer = 0;
     this.moveFrame = 0;
     this.idleAnimTimer = 0;
