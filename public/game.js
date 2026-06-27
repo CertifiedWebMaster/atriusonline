@@ -821,6 +821,9 @@ class GameScene extends Phaser.Scene {
   update(time, delta) {
     if (!this.player || !this.cursors) return;
 
+    // Block all input until server has assigned a spawn (initial join + reconnect).
+    const mpBlocked = window.MP && !window.MP.spawnConfirmed;
+
     // --- STRAFE LOCK: hold S to freeze aim while moving ---
     this.strafeLock = this.keyS.isDown;
     const lock = this.strafeLock;
