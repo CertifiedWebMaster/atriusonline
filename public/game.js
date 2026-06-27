@@ -1008,8 +1008,14 @@ class GameScene extends Phaser.Scene {
       this.lastMinimap = 0;
       const worldW = MAP_WIDTH_TILES * TILE_SIZE * ZOOM;
       const worldH = MAP_HEIGHT_TILES * TILE_SIZE * ZOOM;
-      window.updateMinimap(this.player.x, this.player.y, worldW, worldH);
+      const npcDots = (this.worldNPCs || []).map(n => ({ x: n.x, y: n.y }));
+      const remoteDots = [];
+      if (window.MP_REMOTE) {
+        for (const p of window.MP_REMOTE.values()) remoteDots.push({ x: p.x, y: p.y });
+      }
+      window.updateMinimap(this.player.x, this.player.y, worldW, worldH, npcDots, remoteDots);
     }
+
 
     // Update HUD elements
     this.updateHUD();
@@ -1025,6 +1031,24 @@ class GameScene extends Phaser.Scene {
     if (!window.MP) return;
     if (!this.remoteMap) this.remoteMap = new Map();
 
+    // Spawn on most recently active remote player the first time MP is ready
+    if (window.MP.ready && !this._mpSpawned) {
+      this._mpSpawned = true;
+      const remote = window.MP_REMOTE;
+      if (remote && remote.size > 0) {
+        let newest = null;
+        for (const p of remote.values()) {
+          if (!newest || (p.t || 0) > (newest.t || 0)) newest = p;
+        }
+        if (newest && Number.isFinite(newest.x) && Number.isFinite(newest.y)) {
+          // Offset slightly so we don't perfectly overlap
+          this.player.setPosition(newest.x + (Math.random() * 24 - 12), newest.y + (Math.random() * 24 - 12));
+          this.cameras.main.centerOn(this.player.x, this.player.y);
+          if (window.addChat) window.addChat('[System] Spawned near ' + (newest.name || 'a player'), 'system');
+        }
+      }
+    }
+
     // Broadcast local player state
     window.MP.send({
       x: this.player.x,
@@ -1033,6 +1057,8 @@ class GameScene extends Phaser.Scene {
       flipX: this.player.flipX,
       animPose: this.animPose,
       frame: this.animPose === 'walk' ? this.moveFrame : this.idleFrame,
+      hp: this.playerHP,
+      maxHp: this.playerMaxHP,
     });
 
     // Reconcile remote sprites
@@ -1043,13 +1069,15 @@ class GameScene extends Phaser.Scene {
         const body = this.add.rectangle(0, 4, 12, 14, 0x3d4a2a).setStrokeStyle(1, 0x1f2614);
         const head = this.add.circle(0, -8, 5, 0xc7a07a).setStrokeStyle(1, 0x2a2a2a);
         const helmet = this.add.rectangle(0, -11, 11, 4, 0x2f3a1f);
-        const label = this.add.text(0, -22, p.name || 'Player', {
+        const hpBg = this.add.rectangle(0, -20, 22, 3, 0x111111);
+        const hpFill = this.add.rectangle(0, -20, 20, 2, 0x44dd44);
+        const label = this.add.text(0, -28, p.name || 'Player', {
           fontSize: '10px', color: '#ffffff', fontFamily: 'Courier New',
           stroke: '#000', strokeThickness: 2,
         }).setOrigin(0.5);
-        const container = this.add.container(p.x, p.y, [body, head, helmet, label]);
+        const container = this.add.container(p.x, p.y, [body, head, helmet, hpBg, hpFill, label]);
         container.setDepth(99);
-        entry = { container, body, head, helmet, label, tx: p.x, ty: p.y };
+        entry = { container, body, head, helmet, hpBg, hpFill, label, tx: p.x, ty: p.y };
         this.remoteMap.set(id, entry);
       }
       // Smooth interpolation
@@ -1061,6 +1089,13 @@ class GameScene extends Phaser.Scene {
       entry.body.y = 4 + bob;
       entry.head.y = -8 + bob;
       entry.helmet.y = -11 + bob;
+      // HP bar
+      const maxHp = p.maxHp || 100;
+      const hp = Math.max(0, Math.min(maxHp, p.hp == null ? maxHp : p.hp));
+      const pct = hp / maxHp;
+      entry.hpFill.width = 20 * pct;
+      entry.hpFill.x = -10 + (10 * pct);
+      entry.hpFill.fillColor = pct > 0.5 ? 0x44dd44 : pct > 0.25 ? 0xffcc00 : 0xff4444;
       entry.container.scaleX = p.flipX ? -1 : 1;
       if (entry.label.text !== p.name) entry.label.setText(p.name || 'Player');
     }
@@ -1072,6 +1107,7 @@ class GameScene extends Phaser.Scene {
       }
     }
   }
+
 
   updateHUD() {
     const hpPct = (this.playerHP / this.playerMaxHP * 100).toFixed(0);
