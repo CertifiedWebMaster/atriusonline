@@ -508,16 +508,15 @@ class GameScene extends Phaser.Scene {
       const r = 180 + (i % 2) * 60;
       const x = PLAYER_START_X + Math.cos(angle) * r;
       const y = PLAYER_START_Y + Math.sin(angle) * r;
-      const halo = this.add.circle(x, y, 14, it.color, 0.35).setDepth(80);
-      const dot  = this.add.circle(x, y, 6, it.color, 0.95).setDepth(81)
-        .setStrokeStyle(1, 0xffffff, 0.8);
-      const txt  = this.add.text(x, y - 16, it.label, {
-        fontSize: '14px', fontFamily: 'Arial', stroke: '#000', strokeThickness: 3,
+      // No glowing halo on the main map — pickups are shown discreetly here
+      // and surfaced as colored dots on the minimap instead.
+      const halo = this.add.circle(x, y, 1, it.color, 0).setDepth(80).setVisible(false);
+      const dot  = this.add.circle(x, y, 4, it.color, 0.9).setDepth(81)
+        .setStrokeStyle(1, 0x000000, 0.6);
+      const txt  = this.add.text(x, y - 14, it.label, {
+        fontSize: '12px', fontFamily: 'Arial', stroke: '#000', strokeThickness: 3,
       }).setOrigin(0.5).setDepth(82);
-      // Gentle pulse
-      this.tweens.add({ targets: halo, alpha: 0.1, duration: 800,
-        yoyo: true, repeat: -1 });
-      this.worldPickups.push({ id: it.id, x, y, halo, dot, txt, taken: false, cooldownUntil: 0 });
+      this.worldPickups.push({ id: it.id, color: it.color, x, y, halo, dot, txt, taken: false, cooldownUntil: 0 });
     });
   }
 
