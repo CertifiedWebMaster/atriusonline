@@ -680,6 +680,16 @@ body.menus-hidden #controls-help {
       </div>
     </div>
 
+    <div class="popup" id="equip-popup" style="top:120px; left:360px; width:260px;">
+      <div class="popup-title">🛡️ Equipment <span class="popup-close" onclick="closePopup('equip-popup')">✕</span></div>
+      <div class="popup-body">
+        <div style="color:#ffcc44;margin-bottom:6px;">Server-authoritative slots</div>
+        <div id="equip-slots" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <div style="color:#ffcc44;margin:10px 0 4px;">Bag</div>
+        <div id="equip-bag" style="display:flex; flex-direction:column; gap:4px; max-height:180px; overflow-y:auto;"></div>
+      </div>
+    </div>
+
     <div class="popup" id="custom-popup">
       <div class="popup-title">🧍 Customize <span class="popup-close" onclick="closePopup('custom-popup')">✕</span></div>
       <div class="popup-body">
