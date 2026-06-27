@@ -1091,7 +1091,10 @@ class GameScene extends Phaser.Scene {
       if (window.MP_REMOTE) {
         for (const p of window.MP_REMOTE.values()) remoteDots.push({ x: p.x, y: p.y });
       }
-      window.updateMinimap(this.player.x, this.player.y, worldW, worldH, npcDots, remoteDots);
+      const pickupDots = (this.worldPickups || [])
+        .filter(p => !p.taken)
+        .map(p => ({ x: p.x, y: p.y, color: p.color }));
+      window.updateMinimap(this.player.x, this.player.y, worldW, worldH, npcDots, remoteDots, pickupDots);
     }
 
 
