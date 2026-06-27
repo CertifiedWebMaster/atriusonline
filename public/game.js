@@ -1194,7 +1194,7 @@ class GameScene extends Phaser.Scene {
     if (el('mp-d-rem')) el('mp-d-rem').textContent = String(window.MP_REMOTE ? window.MP_REMOTE.size : 0);
   }
 
-
+  updateHUD() {
     const hpPct = (this.playerHP / this.playerMaxHP * 100).toFixed(0);
     const arPct = (this.playerArmor / this.playerMaxArmor * 100).toFixed(0);
     const el = (id) => document.getElementById(id);
