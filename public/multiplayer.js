@@ -12,10 +12,15 @@
   window.MP_REMOTE = new Map();
   window.MP = {
     ready: false,
+    spawnConfirmed: false,         // true after server assigns spawn (initial or resync)
+    spawnSeq: 0,                   // bumped each (re)spawn so the game can detect it
     selfId: 'p_' + Math.random().toString(36).slice(2, 10),
     name: 'Soldier-' + Math.floor(Math.random() * 9000 + 1000),
-    spawnTarget: null, // { x, y, name } from server, set before ready=true
-    serverHP: null,    // { hp, max_hp } authoritative
+    spawnTarget: null,             // { x, y, name } from server, set before ready=true
+    serverHP: null,                // { hp, max_hp } authoritative
+    lastReconcileAt: null,         // wall-clock ms of last self-HP reconcile from server
+    lastReconcileSource: null,     // 'rpc' | 'realtime' | 'resync'
+    connState: 'offline',          // 'offline' | 'connecting' | 'online' | 'reconnecting'
     send: function () {},
     applyHpDelta: async function () {},
   };
