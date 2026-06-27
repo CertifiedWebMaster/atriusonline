@@ -1171,7 +1171,11 @@ class GameScene extends Phaser.Scene {
       },
       () => {
         const dmg = Math.floor(Math.random()*10+3);
-        this.playerHP = Math.max(1, this.playerHP - dmg);
+        if (window.MP && window.MP.ready) {
+          window.MP.applyHpDelta(-dmg);
+        } else {
+          this.playerHP = Math.max(1, this.playerHP - dmg);
+        }
         if (window.addChat) window.addChat('[World] death_striker: got em!', 'kill');
         if (window.addKillFeed) window.addKillFeed(`death_striker shot *TheJames for -${dmg}`);
       }
