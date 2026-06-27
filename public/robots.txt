@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://replay-relic.lovable.app/sitemap.xml
+Sitemap: https://atriusonline.lovable.app/sitemap.xml
