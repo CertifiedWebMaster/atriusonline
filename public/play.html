@@ -1116,6 +1116,142 @@ if (('ontouchstart' in window) || navigator.maxTouchPoints > 0) {
   joy.addEventListener('pointerup', reset);
   joy.addEventListener('pointercancel', reset);
 })();
+
+// ============== Equipment slots + pickup toasts ==============
+window.ITEM_CATALOG = {
+  kevlar_vest:    { slot:'armor',     name:'Kevlar Vest',    icon:'🦺', stats:'Armor 80/100'  },
+  tactical_plate: { slot:'armor',     name:'Tactical Plate', icon:'🛡️', stats:'Armor 120/150' },
+  light_vest:     { slot:'armor',     name:'Light Vest',     icon:'🧥', stats:'Armor 40/60'   },
+  ak47:           { slot:'weapon',    name:'AK-47',          icon:'🔫', stats:'Dmg 12'        },
+  m4:             { slot:'weapon',    name:'M4',             icon:'🔫', stats:'Dmg 10'        },
+  glock:          { slot:'weapon',    name:'Glock',          icon:'🔫', stats:'Dmg 18'        },
+  medkit:         { slot:'accessory', name:'Medkit',         icon:'➕', stats:'HP regen +2'   },
+  scope:          { slot:'accessory', name:'Scope',          icon:'🔭', stats:'Accuracy +50%' },
+};
+
+function showToast(text, color) {
+  const wrap = document.getElementById('mp-toasts');
+  if (!wrap) return;
+  const t = document.createElement('div');
+  t.style.cssText = 'background:rgba(0,0,0,0.78); border:1px solid '+(color||'#44dd44')+
+    '; color:#fff; padding:5px 10px; border-radius:3px; box-shadow:0 0 8px rgba(0,0,0,0.5);';
+  t.textContent = text;
+  wrap.appendChild(t);
+  setTimeout(() => { t.style.transition='opacity .4s'; t.style.opacity='0'; }, 2400);
+  setTimeout(() => t.remove(), 3000);
+}
+
+window.onRemotePickup = function (p) {
+  const it = window.ITEM_CATALOG[p.item];
+  showToast((p.name || 'Player') + ' picked up ' + (it ? it.icon+' '+it.name : p.item),
+    '#aaccff');
+};
+
+window.onProfileUpdated = function (profile, source) {
+  // Hot-apply armor + stats to running game so HUD updates immediately
+  if (window.__game && window.__game.scene && window.__game.scene.scenes) {
+    const sc = window.__game.scene.scenes[0];
+    if (sc) {
+      if (typeof profile.armor === 'number')     sc.playerArmor = profile.armor;
+      if (typeof profile.max_armor === 'number') sc.playerMaxArmor = profile.max_armor;
+      if (profile.inventory) sc.playerInventory = profile.inventory;
+      if (sc.updateHUD) sc.updateHUD();
+    }
+  }
+  renderEquipPanel();
+};
+
+function renderEquipPanel() {
+  const slotsEl = document.getElementById('equip-slots');
+  const bagEl = document.getElementById('equip-bag');
+  if (!slotsEl || !bagEl) return;
+  const prof = window.MP && window.MP.profile;
+  if (!prof) {
+    slotsEl.innerHTML = '<div style="color:#888">Loading…</div>';
+    bagEl.innerHTML = '';
+    return;
+  }
+  const slotNames = { armor:'🛡️ Armor', weapon:'🔫 Weapon', accessory:'🎯 Accessory' };
+  const equipped = { armor: prof.equipped_armor, weapon: prof.equipped_weapon, accessory: prof.equipped_accessory };
+  slotsEl.innerHTML = '';
+  ['armor','weapon','accessory'].forEach(slot => {
+    const id = equipped[slot];
+    const it = id ? window.ITEM_CATALOG[id] : null;
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; justify-content:space-between; align-items:center;'+
+      'background:#0a1428; border:1px solid #2255aa; padding:4px 6px; border-radius:2px;';
+    row.innerHTML =
+      '<span><span style="color:#ffcc44">'+slotNames[slot]+':</span> '+
+      (it ? (it.icon+' '+it.name+' <span style="color:#88aacc;font-size:10px">('+it.stats+')</span>') :
+        '<span style="color:#888">empty</span>')+'</span>'+
+      (it ? '<button style="cursor:pointer;background:#552222;color:#fff;border:1px solid #aa4444;padding:2px 6px;font-size:10px;border-radius:2px;" data-unequip="'+slot+'">Unequip</button>' : '');
+    slotsEl.appendChild(row);
+  });
+  slotsEl.querySelectorAll('button[data-unequip]').forEach(b => {
+    b.onclick = async () => {
+      const slot = b.getAttribute('data-unequip');
+      await window.MP.equip(slot, null);
+      showToast('Unequipped '+slot, '#ff9966');
+    };
+  });
+
+  const inv = prof.inventory || {};
+  const entries = Object.entries(inv).filter(([,q]) => (q|0) > 0);
+  if (entries.length === 0) {
+    bagEl.innerHTML = '<div style="color:#888">Bag is empty. Walk over items in the world to collect.</div>';
+    return;
+  }
+  bagEl.innerHTML = '';
+  entries.forEach(([id, qty]) => {
+    const it = window.ITEM_CATALOG[id];
+    if (!it) return;
+    const isEq = equipped[it.slot] === id;
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; justify-content:space-between; align-items:center;'+
+      'background:#08101e; border:1px solid #224466; padding:4px 6px; border-radius:2px;';
+    row.innerHTML =
+      '<span>'+it.icon+' '+it.name+' <span style="color:#88aacc;font-size:10px">x'+qty+' · '+it.stats+'</span></span>'+
+      '<button style="cursor:pointer;background:'+(isEq?'#225522':'#224466')+
+      ';color:#fff;border:1px solid #4488cc;padding:2px 6px;font-size:10px;border-radius:2px;" '+
+      'data-equip="'+id+'" data-slot="'+it.slot+'">'+(isEq?'Equipped':'Equip')+'</button>';
+    bagEl.appendChild(row);
+  });
+  bagEl.querySelectorAll('button[data-equip]').forEach(b => {
+    b.onclick = async () => {
+      const id = b.getAttribute('data-equip');
+      const slot = b.getAttribute('data-slot');
+      const r = await window.MP.equip(slot, id);
+      if (r) showToast('Equipped '+ (window.ITEM_CATALOG[id]?.name || id), '#44dd44');
+    };
+  });
+}
+
+// Player-facing pickup helper used by game.js when colliding with a world item
+window.collectItem = async function (itemId, qty) {
+  if (!window.MP || !window.MP.pickupItem) return;
+  const r = await window.MP.pickupItem(itemId, qty || 1);
+  if (r) {
+    const it = window.ITEM_CATALOG[itemId];
+    showToast('+ ' + (qty||1) + 'x ' + (it ? it.icon+' '+it.name : itemId), '#44dd44');
+  }
+};
+
+// Re-render the equip panel periodically (covers initial profile-load latency)
+setInterval(renderEquipPanel, 1500);
+
+// Add a menu button to open the equipment popup
+(function(){
+  const menu = document.querySelector('.menu-buttons') || document.body;
+  // Provide a global toggle for keyboard "E"
+  window.toggleEquip = () => togglePopup('equip-popup');
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'e' || e.key === 'E') {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      togglePopup('equip-popup');
+    }
+  });
+})();
 </script>
+
 </body>
 </html>
