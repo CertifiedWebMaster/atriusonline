@@ -33,6 +33,7 @@ export type Database = {
           max_hp: number
           money: number
           name: string
+          owner_id: string | null
           updated_at: string
         }
         Insert: {
@@ -53,6 +54,7 @@ export type Database = {
           max_hp?: number
           money?: number
           name?: string
+          owner_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -73,6 +75,7 @@ export type Database = {
           max_hp?: number
           money?: number
           name?: string
+          owner_id?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -85,6 +88,7 @@ export type Database = {
           last_seen: string
           max_hp: number
           name: string
+          owner_id: string | null
           x: number
           y: number
         }
@@ -95,6 +99,7 @@ export type Database = {
           last_seen?: string
           max_hp?: number
           name?: string
+          owner_id?: string | null
           x?: number
           y?: number
         }
@@ -105,6 +110,7 @@ export type Database = {
           last_seen?: string
           max_hp?: number
           name?: string
+          owner_id?: string | null
           x?: number
           y?: number
         }
@@ -142,6 +148,7 @@ export type Database = {
           max_hp: number
           money: number
           name: string
+          owner_id: string | null
           updated_at: string
         }
         SetofOptions: {
@@ -182,6 +189,7 @@ export type Database = {
           max_hp: number
           money: number
           name: string
+          owner_id: string | null
           updated_at: string
         }
         SetofOptions: {
@@ -211,6 +219,7 @@ export type Database = {
           max_hp: number
           money: number
           name: string
+          owner_id: string | null
           updated_at: string
         }
         SetofOptions: {
