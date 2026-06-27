@@ -950,8 +950,8 @@ setInterval(() => {
   }
 }, 5000);
 
-// Minimap update (called from game)
-window.updateMinimap = function(playerX, playerY, mapW, mapH) {
+// Minimap update (called from game). NPCs = blue dots, remote live players = green dots.
+window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes) {
   const canvas = document.getElementById('minimap-canvas');
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#0a1a0a';
@@ -965,24 +965,32 @@ window.updateMinimap = function(playerX, playerY, mapW, mapH) {
   for (let i = 0; i < 80; i += 10) {
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(100, i); ctx.stroke();
   }
-  // Player dot
-  const px = (playerX / mapW) * 100;
-  const py = (playerY / mapH) * 80;
+  const sx = 100 / mapW, sy = 80 / mapH;
+  // NPC dots — blue
+  if (npcs && npcs.length) {
+    ctx.fillStyle = '#3aa0ff';
+    for (const n of npcs) {
+      ctx.beginPath();
+      ctx.arc(n.x * sx, n.y * sy, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Remote live players — green
+  if (remotes && remotes.length) {
+    ctx.fillStyle = '#33ee55';
+    for (const r of remotes) {
+      ctx.beginPath();
+      ctx.arc(r.x * sx, r.y * sy, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Local player — red (drawn on top)
   ctx.fillStyle = '#ff4444';
   ctx.beginPath();
-  ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+  ctx.arc(playerX * sx, playerY * sy, 2.5, 0, Math.PI * 2);
   ctx.fill();
-  // Some fake landmarks
-  const landmarks = [
-    {x:0.3, y:0.4, c:'#aaccff', l:'PD'},
-    {x:0.6, y:0.25, c:'#ff6666', l:'H'},
-    {x:0.15, y:0.6, c:'#44cc44', l:'Pk'},
-  ];
-  landmarks.forEach(lm => {
-    ctx.fillStyle = lm.c;
-    ctx.fillRect(lm.x*100-2, lm.y*80-2, 4, 4);
-  });
 };
+
 
 // --- Mobile movement joystick ---
 window.mobileMove = { x: 0, y: 0 };
