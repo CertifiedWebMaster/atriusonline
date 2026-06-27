@@ -9,21 +9,40 @@
   const SB_URL = params.get('sb_url');
   const SB_KEY = params.get('sb_key');
 
+  // Stable per-browser client id so player_profiles persists across reloads.
+  let storedId = null, storedName = null;
+  try {
+    storedId = localStorage.getItem('hi_client_id');
+    storedName = localStorage.getItem('hi_player_name');
+  } catch (e) {}
+  if (!storedId) {
+    storedId = 'p_' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+    try { localStorage.setItem('hi_client_id', storedId); } catch (e) {}
+  }
+  if (!storedName) {
+    storedName = 'Soldier-' + Math.floor(Math.random() * 9000 + 1000);
+    try { localStorage.setItem('hi_player_name', storedName); } catch (e) {}
+  }
+
   window.MP_REMOTE = new Map();
   window.MP = {
     ready: false,
     spawnConfirmed: false,         // true after server assigns spawn (initial or resync)
     spawnSeq: 0,                   // bumped each (re)spawn so the game can detect it
-    selfId: 'p_' + Math.random().toString(36).slice(2, 10),
-    name: 'Soldier-' + Math.floor(Math.random() * 9000 + 1000),
+    selfId: storedId,
+    name: storedName,
     spawnTarget: null,             // { x, y, name } from server, set before ready=true
     serverHP: null,                // { hp, max_hp } authoritative
+    profile: null,                 // persisted player_profiles row (loaded on connect)
+    profileLoaded: false,
     lastReconcileAt: null,         // wall-clock ms of last self-HP reconcile from server
     lastReconcileSource: null,     // 'rpc' | 'realtime' | 'resync'
     connState: 'offline',          // 'offline' | 'connecting' | 'online' | 'reconnecting'
     send: function () {},
     applyHpDelta: async function () {},
+    saveProfile: function () {},
   };
+
 
   if (!SB_URL || !SB_KEY || !window.supabase) {
     console.warn('[MP] disabled — missing supabase config or SDK');
