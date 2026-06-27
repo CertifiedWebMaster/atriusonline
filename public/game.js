@@ -538,8 +538,9 @@ class GameScene extends Phaser.Scene {
         if (window.collectItem) window.collectItem(p.id, 1);
         setTimeout(() => {
           p.taken = false;
-          p.halo.setVisible(true); p.dot.setVisible(true); p.txt.setVisible(true);
-          p.halo.setAlpha(0.35); p.dot.setAlpha(0.95); p.txt.setAlpha(1);
+          // Halo intentionally stays hidden — no glow on the main map.
+          p.dot.setVisible(true); p.txt.setVisible(true);
+          p.dot.setAlpha(0.95); p.txt.setAlpha(1);
         }, 30000);
       }
     }
