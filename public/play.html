@@ -534,6 +534,7 @@ body.menus-hidden #controls-help {
       <div class="menu-btn" onclick="togglePopup('job-popup')">Job Menu</div>
       <div class="menu-btn" onclick="togglePopup('skills-popup')">Skills Menu</div>
       <div class="menu-btn" onclick="togglePopup('trade-popup')">Trade Menu</div>
+      <div class="menu-btn" id="fire-mode-btn" onclick="toggleFireMode()" title="Switch between hold-to-fire and tap-to-fire">Fire: HOLD</div>
     </div>
 
     <!-- Minimap -->
@@ -1109,6 +1110,24 @@ window.toggleMinimapMode = function() {
 };
 document.addEventListener('DOMContentLoaded', applyMinimapModeUI);
 setTimeout(applyMinimapModeUI, 50);
+
+// Fire mode: 'hold' = continuous semi-auto while mouse held, 'tap' = one shot per click.
+window.fireMode = (function(){
+  try { return localStorage.getItem('hi_fire_mode') || 'hold'; } catch(_) { return 'hold'; }
+})();
+function applyFireModeUI() {
+  const btn = document.getElementById('fire-mode-btn');
+  if (!btn) return;
+  btn.textContent = window.fireMode === 'hold' ? 'Fire: HOLD' : 'Fire: TAP';
+}
+window.toggleFireMode = function() {
+  window.fireMode = (window.fireMode === 'hold') ? 'tap' : 'hold';
+  try { localStorage.setItem('hi_fire_mode', window.fireMode); } catch(_) {}
+  applyFireModeUI();
+};
+document.addEventListener('DOMContentLoaded', applyFireModeUI);
+setTimeout(applyFireModeUI, 50);
+
 
 window.updateMinimap = function(playerX, playerY, mapW, mapH, npcs, remotes, pickups) {
   const canvas = document.getElementById('minimap-canvas');

@@ -975,8 +975,8 @@ class GameScene extends Phaser.Scene {
       this.fireBullet(time);
     }
 
-    // --- SHOOT: Mouse held — semi-auto continuous fire at gun's fireRate ---
-    if (this.mouseHeld && this.mousePtr && this.gun && this.player &&
+    // --- SHOOT: Mouse held — semi-auto continuous fire at gun's fireRate (hold mode only) ---
+    if (this.mouseHeld && (window.fireMode !== 'tap') && this.mousePtr && this.gun && this.player &&
         (!window.MP || window.MP.spawnConfirmed)) {
       const dx = this.mousePtr.worldX - this.player.x;
       const dy = this.mousePtr.worldY - this.player.y;
