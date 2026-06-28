@@ -320,7 +320,14 @@
         const { data, error } = await client.rpc('load_or_create_profile', {
           p_client_id: window.MP.selfId, p_name: window.MP.name,
         });
-        if (error) { console.warn('[MP] profile load failed', error); return; }
+        if (error) {
+          console.warn('[MP] profile load failed', error);
+          if (isAuthError(error)) {
+            const ok = await reauth('load_or_create_profile ' + (error.code || error.message));
+            if (ok) return loadProfile();
+          }
+          return;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
@@ -338,7 +345,8 @@
       saveTimer = setTimeout(async () => {
         const body = pendingPatch; pendingPatch = null; saveTimer = null;
         try {
-          await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+          const { error } = await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+          if (isAuthError(error)) await reauth('saveProfile ' + (error.code || error.message));
         } catch (e) { /* ignore */ }
       }, 1500);
     };
@@ -356,7 +364,11 @@
         const { data, error } = await client.rpc('equip_item', {
           p_client_id: window.MP.selfId, p_slot: slot, p_item_id: itemId,
         });
-        if (error) { console.warn('[MP] equip failed', error); return null; }
+        if (error) {
+          console.warn('[MP] equip failed', error);
+          if (isAuthError(error)) await reauth('equip ' + (error.code || error.message));
+          return null;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
@@ -372,7 +384,11 @@
         const { data, error } = await client.rpc('pickup_item', {
           p_client_id: window.MP.selfId, p_item_id: itemId, p_qty: qty || 1,
         });
-        if (error) { console.warn('[MP] pickup failed', error); return null; }
+        if (error) {
+          console.warn('[MP] pickup failed', error);
+          if (isAuthError(error)) await reauth('pickup ' + (error.code || error.message));
+          return null;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
