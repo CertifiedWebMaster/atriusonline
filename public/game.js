@@ -277,7 +277,14 @@ class GameScene extends Phaser.Scene {
     vignette.fillRect(0, this.scale.height - 60, this.scale.width, 60);
 
     // Click to interact
-    this.input.on('pointerdown', (ptr) => this.handleClick(ptr));
+    this.input.on('pointerdown', (ptr) => {
+      this.mouseHeld = true;
+      this.mousePtr = ptr;
+      this.handleClick(ptr);
+    });
+    this.input.on('pointermove', (ptr) => { this.mousePtr = ptr; });
+    this.input.on('pointerup', () => { this.mouseHeld = false; });
+    this.input.on('pointerupoutside', () => { this.mouseHeld = false; });
 
     // Simulated world NPCs
     this.worldNPCs = [];
@@ -966,6 +973,20 @@ class GameScene extends Phaser.Scene {
       if (Phaser.Input.Keyboard.JustDown(this.keyD)) this.fireBullet(time);
     } else if (this.keyD.isDown) {
       this.fireBullet(time);
+    }
+
+    // --- SHOOT: Mouse held — semi-auto continuous fire at gun's fireRate ---
+    if (this.mouseHeld && this.mousePtr && this.gun && this.player &&
+        (!window.MP || window.MP.spawnConfirmed)) {
+      const dx = this.mousePtr.worldX - this.player.x;
+      const dy = this.mousePtr.worldY - this.player.y;
+      if (dx !== 0 || dy !== 0) {
+        if (!this.strafeLock) {
+          if (Math.abs(dx) > Math.abs(dy)) this.facingDir = dx > 0 ? 'right' : 'left';
+          else this.facingDir = dy > 0 ? 'down' : 'up';
+        }
+        this.fireBullet(time, { x: dx, y: dy });
+      }
     }
 
     // --- RELOAD: A key (just pressed) ---

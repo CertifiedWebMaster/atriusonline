@@ -55,6 +55,54 @@
     realtime: { params: { eventsPerSecond: 20 } },
   });
 
+  // ---- Permission / auth error recovery ----
+  function isAuthError(err) {
+    if (!err) return false;
+    const code = err.code || err.status;
+    const msg = (err.message || '') + ' ' + (err.hint || '') + ' ' + (err.details || '');
+    if (code === 401 || code === 403 || code === '42501' || code === 'PGRST301' || code === 'PGRST302') return true;
+    return /jwt|JWT|permission denied|row-level security|not authenticated|unauthorized/i.test(msg);
+  }
+
+  let reauthInFlight = null;
+  function showAuthBanner(text, kind) {
+    try {
+      const el = document.getElementById('spawn-banner');
+      if (!el) return;
+      el.textContent = text;
+      el.style.display = 'block';
+      el.style.background = kind === 'error' ? 'rgba(180,40,40,0.92)' : 'rgba(40,40,40,0.92)';
+      if (kind === 'ok') setTimeout(() => { el.style.display = 'none'; }, 2200);
+    } catch (e) {}
+  }
+
+  async function reauth(reason) {
+    if (reauthInFlight) return reauthInFlight;
+    reauthInFlight = (async () => {
+      console.warn('[MP] re-authenticating:', reason);
+      showAuthBanner('Reconnecting session…', 'info');
+      window.MP.ready = false;
+      window.MP.spawnConfirmed = false;
+      window.MP.connState = 'reconnecting';
+      try {
+        try { await client.auth.signOut(); } catch (e) {}
+        const { data, error } = await client.auth.signInAnonymously();
+        if (error || !data || !data.user) {
+          showAuthBanner('Session error — please refresh', 'error');
+          return false;
+        }
+        window.MP.selfId = data.user.id;
+        try { localStorage.setItem('hi_client_id', data.user.id); } catch (e) {}
+        showAuthBanner('✓ Session restored', 'ok');
+        return true;
+      } finally {
+        setTimeout(() => { reauthInFlight = null; }, 500);
+      }
+    })();
+    return reauthInFlight;
+  }
+  window.MP.reauth = reauth;
+
   // Bootstrap: ensure an anonymous session, then start all realtime/db wiring.
   (async function bootstrap() {
     window.MP.connState = 'connecting';
@@ -231,9 +279,10 @@
       if (now - lastHeartbeat < 2000) return;
       lastHeartbeat = now;
       try {
-        await client.from('player_sessions').update({
+        const { error } = await client.from('player_sessions').update({
           x, y, last_seen: new Date().toISOString(),
         }).eq('client_id', window.MP.selfId);
+        if (isAuthError(error)) await reauth('heartbeat ' + (error.code || error.message));
       } catch (e) { /* ignore */ }
     };
 
@@ -244,7 +293,10 @@
         const { data, error } = await client.rpc('apply_hp_delta', {
           p_client_id: window.MP.selfId, p_delta: delta,
         });
-        if (error) return null;
+        if (error) {
+          if (isAuthError(error)) await reauth('apply_hp_delta ' + (error.code || error.message));
+          return null;
+        }
         if (data && data.length > 0) {
           window.MP.serverHP = { hp: data[0].hp, max_hp: data[0].max_hp };
           window.MP.lastReconcileAt = Date.now();
@@ -268,7 +320,14 @@
         const { data, error } = await client.rpc('load_or_create_profile', {
           p_client_id: window.MP.selfId, p_name: window.MP.name,
         });
-        if (error) { console.warn('[MP] profile load failed', error); return; }
+        if (error) {
+          console.warn('[MP] profile load failed', error);
+          if (isAuthError(error)) {
+            const ok = await reauth('load_or_create_profile ' + (error.code || error.message));
+            if (ok) return loadProfile();
+          }
+          return;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
@@ -286,7 +345,8 @@
       saveTimer = setTimeout(async () => {
         const body = pendingPatch; pendingPatch = null; saveTimer = null;
         try {
-          await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+          const { error } = await client.from('player_profiles').update(body).eq('client_id', window.MP.selfId);
+          if (isAuthError(error)) await reauth('saveProfile ' + (error.code || error.message));
         } catch (e) { /* ignore */ }
       }, 1500);
     };
@@ -304,7 +364,11 @@
         const { data, error } = await client.rpc('equip_item', {
           p_client_id: window.MP.selfId, p_slot: slot, p_item_id: itemId,
         });
-        if (error) { console.warn('[MP] equip failed', error); return null; }
+        if (error) {
+          console.warn('[MP] equip failed', error);
+          if (isAuthError(error)) await reauth('equip ' + (error.code || error.message));
+          return null;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
@@ -320,7 +384,11 @@
         const { data, error } = await client.rpc('pickup_item', {
           p_client_id: window.MP.selfId, p_item_id: itemId, p_qty: qty || 1,
         });
-        if (error) { console.warn('[MP] pickup failed', error); return null; }
+        if (error) {
+          console.warn('[MP] pickup failed', error);
+          if (isAuthError(error)) await reauth('pickup ' + (error.code || error.message));
+          return null;
+        }
         const row = Array.isArray(data) ? data[0] : data;
         if (row) {
           window.MP.profile = row;
