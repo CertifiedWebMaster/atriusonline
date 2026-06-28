@@ -277,7 +277,14 @@ class GameScene extends Phaser.Scene {
     vignette.fillRect(0, this.scale.height - 60, this.scale.width, 60);
 
     // Click to interact
-    this.input.on('pointerdown', (ptr) => this.handleClick(ptr));
+    this.input.on('pointerdown', (ptr) => {
+      this.mouseHeld = true;
+      this.mousePtr = ptr;
+      this.handleClick(ptr);
+    });
+    this.input.on('pointermove', (ptr) => { this.mousePtr = ptr; });
+    this.input.on('pointerup', () => { this.mouseHeld = false; });
+    this.input.on('pointerupoutside', () => { this.mouseHeld = false; });
 
     // Simulated world NPCs
     this.worldNPCs = [];
