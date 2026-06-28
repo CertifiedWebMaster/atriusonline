@@ -308,6 +308,28 @@
       return null;
     };
 
+    // ---- Server-authoritative damage between players ----
+    // Returns { target_hp, target_max_hp, damage, killed } on success, null on failure.
+    window.MP.applyDamage = async function (targetClientId, weaponId) {
+      if (!window.MP.ready || !targetClientId) return null;
+      try {
+        const { data, error } = await client.rpc('apply_damage', {
+          p_target_client_id: targetClientId,
+          p_weapon_id: weaponId || null,
+        });
+        if (error) {
+          // out-of-range / self-damage / target-not-found are expected rejects — quiet
+          const msg = (error.message || '').toLowerCase();
+          if (!msg.includes('range') && !msg.includes('self') && !msg.includes('target not found')) {
+            console.warn('[MP] apply_damage failed', error);
+          }
+          if (isAuthError(error)) await reauth('apply_damage ' + (error.code || error.message));
+          return null;
+        }
+        return (data && data[0]) || null;
+      } catch (e) { return null; }
+    };
+
     // Drop our session row on unload
     window.addEventListener('beforeunload', () => {
       try {
