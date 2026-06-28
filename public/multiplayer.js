@@ -279,9 +279,10 @@
       if (now - lastHeartbeat < 2000) return;
       lastHeartbeat = now;
       try {
-        await client.from('player_sessions').update({
+        const { error } = await client.from('player_sessions').update({
           x, y, last_seen: new Date().toISOString(),
         }).eq('client_id', window.MP.selfId);
+        if (isAuthError(error)) await reauth('heartbeat ' + (error.code || error.message));
       } catch (e) { /* ignore */ }
     };
 
@@ -292,7 +293,10 @@
         const { data, error } = await client.rpc('apply_hp_delta', {
           p_client_id: window.MP.selfId, p_delta: delta,
         });
-        if (error) return null;
+        if (error) {
+          if (isAuthError(error)) await reauth('apply_hp_delta ' + (error.code || error.message));
+          return null;
+        }
         if (data && data.length > 0) {
           window.MP.serverHP = { hp: data[0].hp, max_hp: data[0].max_hp };
           window.MP.lastReconcileAt = Date.now();
