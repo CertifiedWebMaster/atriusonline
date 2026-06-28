@@ -34,6 +34,7 @@
     connState: 'offline',
     send: function () {},
     applyHpDelta: async function () {},
+    applyDamage: async function () { return null; },
     saveProfile: function () {},
   };
 
