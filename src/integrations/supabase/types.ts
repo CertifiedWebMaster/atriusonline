@@ -122,7 +122,12 @@ export type Database = {
     }
     Functions: {
       apply_damage: {
-        Args: { p_target_client_id: string; p_weapon_id?: string }
+        Args: {
+          p_shooter_client_id: string
+          p_shooter_owner: string
+          p_target_client_id: string
+          p_weapon_id?: string
+        }
         Returns: {
           damage: number
           killed: boolean
