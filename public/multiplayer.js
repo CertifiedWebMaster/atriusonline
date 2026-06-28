@@ -313,20 +313,33 @@
     window.MP.applyDamage = async function (targetClientId, weaponId) {
       if (!window.MP.ready || !targetClientId) return null;
       try {
-        const { data, error } = await client.rpc('apply_damage', {
-          p_target_client_id: targetClientId,
-          p_weapon_id: weaponId || null,
+        const { data: sess } = await client.auth.getSession();
+        const token = sess && sess.session && sess.session.access_token;
+        if (!token) { await reauth('apply_damage missing token'); return null; }
+        // Call the trusted server proxy — apply_damage RPC is no longer
+        // directly executable by signed-in clients.
+        const res = await fetch('/api/public/apply-damage', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token,
+          },
+          body: JSON.stringify({
+            shooter_client_id: window.MP.selfId,
+            target_client_id: targetClientId,
+            weapon_id: weaponId || null,
+          }),
         });
-        if (error) {
-          // out-of-range / self-damage / target-not-found are expected rejects — quiet
-          const msg = (error.message || '').toLowerCase();
+        if (res.status === 401) { await reauth('apply_damage 401'); return null; }
+        const payload = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg = ((payload && payload.error) || '').toLowerCase();
           if (!msg.includes('range') && !msg.includes('self') && !msg.includes('target not found')) {
-            console.warn('[MP] apply_damage failed', error);
+            console.warn('[MP] apply_damage failed', payload);
           }
-          if (isAuthError(error)) await reauth('apply_damage ' + (error.code || error.message));
           return null;
         }
-        return (data && data[0]) || null;
+        return (payload && payload.result) || null;
       } catch (e) { return null; }
     };
 
