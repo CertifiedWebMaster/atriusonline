@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiItemsRouteImport } from './routes/api/items'
+import { Route as ApiPublicApplyDamageRouteImport } from './routes/api/public/apply-damage'
 
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
@@ -28,35 +29,49 @@ const ApiItemsRoute = ApiItemsRouteImport.update({
   path: '/api/items',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicApplyDamageRoute = ApiPublicApplyDamageRouteImport.update({
+  id: '/api/public/apply-damage',
+  path: '/api/public/apply-damage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/items': typeof ApiItemsRoute
+  '/api/public/apply-damage': typeof ApiPublicApplyDamageRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/items': typeof ApiItemsRoute
+  '/api/public/apply-damage': typeof ApiPublicApplyDamageRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/items': typeof ApiItemsRoute
+  '/api/public/apply-damage': typeof ApiPublicApplyDamageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sitemap.xml' | '/api/items'
+  fullPaths: '/' | '/sitemap.xml' | '/api/items' | '/api/public/apply-damage'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/sitemap.xml' | '/api/items'
-  id: '__root__' | '/' | '/sitemap.xml' | '/api/items'
+  to: '/' | '/sitemap.xml' | '/api/items' | '/api/public/apply-damage'
+  id:
+    | '__root__'
+    | '/'
+    | '/sitemap.xml'
+    | '/api/items'
+    | '/api/public/apply-damage'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiItemsRoute: typeof ApiItemsRoute
+  ApiPublicApplyDamageRoute: typeof ApiPublicApplyDamageRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +97,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiItemsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/apply-damage': {
+      id: '/api/public/apply-damage'
+      path: '/api/public/apply-damage'
+      fullPath: '/api/public/apply-damage'
+      preLoaderRoute: typeof ApiPublicApplyDamageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +111,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiItemsRoute: ApiItemsRoute,
+  ApiPublicApplyDamageRoute: ApiPublicApplyDamageRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
