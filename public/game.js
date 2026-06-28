@@ -692,49 +692,84 @@ class GameScene extends Phaser.Scene {
     // Camera shake
     this.cameras.main.shake(40, 0.003);
 
-    // Hit-scan: find the NEAREST in-line NPC (bullet does not penetrate)
+    // Hit-scan: find the NEAREST in-line target (NPC OR remote player). Bullets do not penetrate.
     let target = null;
+    let targetKind = null; // 'npc' | 'remote'
     let nearestHitDist = Infinity;
     this.worldNPCs.forEach(npc => {
       const vx = npc.x - bx, vy = npc.y - by;
       const dist = Math.hypot(vx, vy);
       if (dist < 1 || dist > 350 || dist >= nearestHitDist) return;
-      const along = vx * dx + vy * dy;          // projection onto aim ray (in front if > 0)
-      const perp = Math.abs(vx * dy - vy * dx); // perpendicular distance from the aim line
+      const along = vx * dx + vy * dy;
+      const perp = Math.abs(vx * dy - vy * dx);
       if (along > 0 && perp < 20) {
-        nearestHitDist = dist;
-        target = npc;
+        nearestHitDist = dist; target = npc; targetKind = 'npc';
       }
     });
-
-    // Apply damage to the single nearest target only
-    if (target) {
-      const npc = target;
-      const dmg = this.gun.damage + Math.floor(Math.random() * 8);
-      if (!npc._hp) npc._hp = 60 + Math.floor(Math.random()*40);
-      npc._hp -= dmg;
-      this.showDamage(npc.x, npc.y - 10, '-' + dmg, '#ff4444');
-      if (npc._hp <= 0) {
-        if (window.addKillFeed) window.addKillFeed('*TheJames killed ' + npc._name);
-        if (window.addChat) window.addChat('[World] ' + npc._name + ': ugh...', 'kill');
-        const reward = Math.floor(Math.random() * 200 + 100);
-        this.playerMoney += reward;
-        this.playerKills = (this.playerKills || 0) + 1;
-        if (window.MP && window.MP.saveProfile) {
-          window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
+    if (window.MP_REMOTE) {
+      for (const [cid, rp] of window.MP_REMOTE.entries()) {
+        if (!rp || typeof rp.x !== 'number') continue;
+        const vx = rp.x - bx, vy = rp.y - by;
+        const dist = Math.hypot(vx, vy);
+        if (dist < 1 || dist > 350 || dist >= nearestHitDist) continue;
+        const along = vx * dx + vy * dy;
+        const perp = Math.abs(vx * dy - vy * dx);
+        if (along > 0 && perp < 22) {
+          nearestHitDist = dist;
+          target = { x: rp.x, y: rp.y, _clientId: cid, _name: rp.name || 'Player' };
+          targetKind = 'remote';
         }
-        if (window.addChat) window.addChat(`[System] +$${reward} kill reward`, 'system');
-        // Respawn NPC
-        npc._hp = 60 + Math.floor(Math.random()*40);
-        npc.setPosition(
-          this.player.x + (Math.random()-0.5) * 600,
-          this.player.y + (Math.random()-0.5) * 400
-        );
       }
-      // Shorten bullet travel so it visually stops & ricochets at the target it hit
+    }
+
+    if (target) {
       bullet._distLeft = Math.min(bullet._distLeft, nearestHitDist);
+
+      if (targetKind === 'npc') {
+        const npc = target;
+        const dmg = this.gun.damage + Math.floor(Math.random() * 8);
+        if (!npc._hp) npc._hp = 60 + Math.floor(Math.random()*40);
+        npc._hp -= dmg;
+        this.showDamage(npc.x, npc.y - 10, '-' + dmg, '#ff4444');
+        if (npc._hp <= 0) {
+          if (window.addKillFeed) window.addKillFeed('*TheJames killed ' + npc._name);
+          if (window.addChat) window.addChat('[World] ' + npc._name + ': ugh...', 'kill');
+          const reward = Math.floor(Math.random() * 200 + 100);
+          this.playerMoney += reward;
+          this.playerKills = (this.playerKills || 0) + 1;
+          if (window.MP && window.MP.saveProfile) {
+            window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
+          }
+          if (window.addChat) window.addChat(`[System] +$${reward} kill reward`, 'system');
+          npc._hp = 60 + Math.floor(Math.random()*40);
+          npc.setPosition(
+            this.player.x + (Math.random()-0.5) * 600,
+            this.player.y + (Math.random()-0.5) * 400
+          );
+        }
+      } else if (targetKind === 'remote' && window.MP && window.MP.applyDamage) {
+        // Server-authoritative: do NOT mutate the target HP locally. The server
+        // validates range/ownership, returns the resolved HP, kill, and damage.
+        const weaponId = (this.gun && this.gun.name)
+          ? this.gun.name.toLowerCase().replace(/[^a-z0-9]+/g, '')
+          : null;
+        const tx = target.x, ty = target.y, tname = target._name, tid = target._clientId;
+        window.MP.applyDamage(tid, weaponId).then(res => {
+          if (!res) return;
+          this.showDamage(tx, ty - 10, '-' + res.damage, '#ff8844');
+          if (res.killed) {
+            if (window.addKillFeed) window.addKillFeed('*TheJames killed ' + tname);
+            this.playerKills = (this.playerKills || 0) + 1;
+            this.playerMoney = (this.playerMoney || 0) + 100;
+            if (window.MP.saveProfile) {
+              window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
+            }
+          }
+        });
+      }
     }
   }
+
 
   equipWeapon(i) {
     if (i < 0 || i >= this.weapons.length) return;
