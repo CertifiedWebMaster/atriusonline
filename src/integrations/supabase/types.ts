@@ -121,6 +121,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_damage: {
+        Args: { p_target_client_id: string; p_weapon_id?: string }
+        Returns: {
+          damage: number
+          killed: boolean
+          target_hp: number
+          target_max_hp: number
+        }[]
+      }
       apply_hp_delta: {
         Args: { p_client_id: string; p_delta: number }
         Returns: {
