@@ -55,6 +55,54 @@
     realtime: { params: { eventsPerSecond: 20 } },
   });
 
+  // ---- Permission / auth error recovery ----
+  function isAuthError(err) {
+    if (!err) return false;
+    const code = err.code || err.status;
+    const msg = (err.message || '') + ' ' + (err.hint || '') + ' ' + (err.details || '');
+    if (code === 401 || code === 403 || code === '42501' || code === 'PGRST301' || code === 'PGRST302') return true;
+    return /jwt|JWT|permission denied|row-level security|not authenticated|unauthorized/i.test(msg);
+  }
+
+  let reauthInFlight = null;
+  function showAuthBanner(text, kind) {
+    try {
+      const el = document.getElementById('spawn-banner');
+      if (!el) return;
+      el.textContent = text;
+      el.style.display = 'block';
+      el.style.background = kind === 'error' ? 'rgba(180,40,40,0.92)' : 'rgba(40,40,40,0.92)';
+      if (kind === 'ok') setTimeout(() => { el.style.display = 'none'; }, 2200);
+    } catch (e) {}
+  }
+
+  async function reauth(reason) {
+    if (reauthInFlight) return reauthInFlight;
+    reauthInFlight = (async () => {
+      console.warn('[MP] re-authenticating:', reason);
+      showAuthBanner('Reconnecting session…', 'info');
+      window.MP.ready = false;
+      window.MP.spawnConfirmed = false;
+      window.MP.connState = 'reconnecting';
+      try {
+        try { await client.auth.signOut(); } catch (e) {}
+        const { data, error } = await client.auth.signInAnonymously();
+        if (error || !data || !data.user) {
+          showAuthBanner('Session error — please refresh', 'error');
+          return false;
+        }
+        window.MP.selfId = data.user.id;
+        try { localStorage.setItem('hi_client_id', data.user.id); } catch (e) {}
+        showAuthBanner('✓ Session restored', 'ok');
+        return true;
+      } finally {
+        setTimeout(() => { reauthInFlight = null; }, 500);
+      }
+    })();
+    return reauthInFlight;
+  }
+  window.MP.reauth = reauth;
+
   // Bootstrap: ensure an anonymous session, then start all realtime/db wiring.
   (async function bootstrap() {
     window.MP.connState = 'connecting';
