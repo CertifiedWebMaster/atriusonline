@@ -15,6 +15,13 @@
       "when": 1795553746746,
       "tag": "0001_apply_damage_requires_live_players",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795553894188,
+      "tag": "0002_restrict_profile_reads_to_owner",
+      "breakpoints": true
     }
   ]
 }
