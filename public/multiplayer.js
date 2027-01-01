@@ -66,6 +66,7 @@
   }
 
   let reauthInFlight = null;
+  let recoverSession = null;
   function showAuthBanner(text, kind) {
     try {
       const el = document.getElementById('spawn-banner');
@@ -86,16 +87,18 @@
       window.MP.spawnConfirmed = false;
       window.MP.connState = 'reconnecting';
       try {
-        try { await client.auth.signOut(); } catch (e) {}
-        const { data, error } = await client.auth.signInAnonymously();
-        if (error || !data || !data.user) {
-          showAuthBanner('Session error — please refresh', 'error');
+        // Refresh the existing identity: creating a new guest loses this player's profile.
+        const { data, error } = await client.auth.refreshSession();
+        if (error || !data || !data.user || data.user.id !== window.MP.selfId) {
+          showAuthBanner('Session unavailable — refresh to reconnect', 'error');
           return false;
         }
-        window.MP.selfId = data.user.id;
-        try { localStorage.setItem('hi_client_id', data.user.id); } catch (e) {}
+        if (recoverSession) await recoverSession();
         showAuthBanner('✓ Session restored', 'ok');
         return true;
+      } catch (e) {
+        showAuthBanner('Reconnection failed — refresh to retry', 'error');
+        return false;
       } finally {
         setTimeout(() => { reauthInFlight = null; }, 500);
       }
@@ -147,11 +150,12 @@
     channel.on('broadcast', { event: 'state' }, (msg) => {
       const p = msg.payload;
       if (!p || !p.id || p.id === window.MP.selfId) return;
-      p.t = performance.now();
-      const prev = window.MP_REMOTE.get(p.id);
-      if (prev && p.hp == null) p.hp = prev.hp;
-      if (prev && p.maxHp == null) p.maxHp = prev.maxHp;
-      window.MP_REMOTE.set(p.id, p);
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+      const prev = window.MP_REMOTE.get(p.id) || {};
+      // Broadcasts animate movement, but never override database-authoritative HP.
+      window.MP_REMOTE.set(p.id, Object.assign({}, p, {
+        hp: prev.hp, maxHp: prev.maxHp, t: performance.now(), moveAt: performance.now(),
+      }));
     });
 
     channel.on('presence', { event: 'leave' }, ({ leftPresences }) => {
@@ -164,76 +168,70 @@
     // ---- Server-authoritative session row + HP reconciliation ----
     async function ensureSessionRow(isReconnect) {
       window.MP.spawnConfirmed = false;
-      try {
-        const { data: spawn } = await client.rpc('get_spawn_target', { p_client_id: window.MP.selfId });
-        if (spawn && spawn.length > 0) {
-          const s = spawn[0];
-          window.MP.spawnTarget = { x: s.x, y: s.y, name: s.name };
-        } else {
-          window.MP.spawnTarget = null;
-        }
-      } catch (e) { console.warn('[MP] spawn target lookup failed', e); }
+      const { data: spawn, error: spawnError } = await client.rpc('get_spawn_target', { p_client_id: window.MP.selfId });
+      if (spawnError) throw spawnError;
+      window.MP.spawnTarget = spawn && spawn[0]
+        ? { x: spawn[0].x, y: spawn[0].y, name: spawn[0].name } : null;
 
-      if (isReconnect) {
-        try {
-          await client.from('player_sessions').update({
-            last_seen: new Date().toISOString(),
-          }).eq('client_id', window.MP.selfId);
-          const { data: rows } = await client.from('player_sessions')
-            .select('hp, max_hp').eq('client_id', window.MP.selfId).limit(1);
-          if (rows && rows.length > 0) {
-            window.MP.serverHP = { hp: rows[0].hp, max_hp: rows[0].max_hp };
-          } else {
-            await client.from('player_sessions').upsert({
-              client_id: window.MP.selfId, name: window.MP.name,
-              x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
-              y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
-              hp: 100, max_hp: 100, last_seen: new Date().toISOString(),
-            }, { onConflict: 'client_id' });
-            window.MP.serverHP = { hp: 100, max_hp: 100 };
-          }
-        } catch (e) { console.warn('[MP] resync read failed', e); }
-      } else {
-        await client.from('player_sessions').upsert({
-          client_id: window.MP.selfId, name: window.MP.name,
-          x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
-          y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0,
-          hp: 100, max_hp: 100, last_seen: new Date().toISOString(),
-        }, { onConflict: 'client_id' });
-        window.MP.serverHP = { hp: 100, max_hp: 100 };
-      }
-
+      const { data: rows, error: readError } = await client.from('player_sessions')
+        .select('hp, max_hp').eq('client_id', window.MP.selfId).limit(1);
+      if (readError) throw readError;
+      const existing = rows && rows[0];
+      const patch = { client_id: window.MP.selfId, owner_id: window.MP.selfId,
+        name: window.MP.name, last_seen: new Date().toISOString() };
+      // A reconnect/reload must not refill HP. Only new sessions start at 100.
+      if (!existing) Object.assign(patch, {
+        x: window.MP.spawnTarget ? window.MP.spawnTarget.x : 0,
+        y: window.MP.spawnTarget ? window.MP.spawnTarget.y : 0, hp: 100, max_hp: 100,
+      });
+      const write = existing
+        ? client.from('player_sessions').update({ name: patch.name, last_seen: patch.last_seen })
+            .eq('client_id', window.MP.selfId)
+        : client.from('player_sessions').upsert(patch, { onConflict: 'client_id' });
+      const { data: saved, error: saveError } = await write.select('hp, max_hp').single();
+      if (saveError || !saved) throw saveError || new Error('Session not saved');
+      window.MP.serverHP = { hp: saved.hp, max_hp: saved.max_hp };
       window.MP.lastReconcileAt = Date.now();
       window.MP.lastReconcileSource = isReconnect ? 'resync' : 'rpc';
       window.MP.spawnConfirmed = true;
       window.MP.spawnSeq++;
     }
 
-    // Reconcile HP for any session row that changes (self + remotes).
+    // Seed already-online players and reconcile health after every subscription/reconnect.
+    function reconcileRow(row) {
+      if (!row || !row.client_id) return;
+      if (row.client_id === window.MP.selfId) {
+        window.MP.serverHP = { hp: row.hp, max_hp: row.max_hp };
+        window.MP.lastReconcileAt = Date.now();
+        window.MP.lastReconcileSource = 'realtime';
+        return;
+      }
+      if (!Number.isFinite(row.x) || !Number.isFinite(row.y)) return;
+      const prev = window.MP_REMOTE.get(row.client_id) || {};
+      window.MP_REMOTE.set(row.client_id, Object.assign({}, prev, {
+        x: prev.moveAt && performance.now() - prev.moveAt < 2000 ? prev.x : row.x,
+        y: prev.moveAt && performance.now() - prev.moveAt < 2000 ? prev.y : row.y,
+        name: row.name, hp: row.hp, maxHp: row.max_hp, t: performance.now(),
+      }));
+    }
+    async function loadSessions() {
+      const { data, error } = await client.from('player_sessions')
+        .select('client_id, name, x, y, hp, max_hp');
+      if (error) throw error;
+      (data || []).forEach(reconcileRow);
+    }
     const sessionsChannel = client.channel('player_sessions_changes');
     sessionsChannel.on('postgres_changes',
       { event: '*', schema: 'public', table: 'player_sessions' },
       (payload) => {
-        const row = payload.new || payload.old;
-        if (!row) return;
         if (payload.eventType === 'DELETE') {
-          window.MP_REMOTE.delete(row.client_id);
-          return;
-        }
-        if (row.client_id === window.MP.selfId) {
-          window.MP.serverHP = { hp: row.hp, max_hp: row.max_hp };
-          window.MP.lastReconcileAt = Date.now();
-          window.MP.lastReconcileSource = 'realtime';
-          return;
-        }
-        const prev = window.MP_REMOTE.get(row.client_id) || {};
-        prev.hp = row.hp;
-        prev.maxHp = row.max_hp;
-        prev.name = prev.name || row.name;
-        window.MP_REMOTE.set(row.client_id, prev);
+          if (payload.old) window.MP_REMOTE.delete(payload.old.client_id);
+        } else reconcileRow(payload.new);
       }
     );
-    sessionsChannel.subscribe();
+    sessionsChannel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') loadSessions().catch(e => console.warn('[MP] session sync failed', e));
+    });
 
     // ---- Connection lifecycle (reconnect-aware) ----
     let everConnected = false;
@@ -245,11 +243,16 @@
         try {
           await channel.track({ id: window.MP.selfId, name: window.MP.name });
           await ensureSessionRow(reconnect);
+          await loadSessions();
           window.MP.ready = true;
           window.MP.connState = 'online';
           console.log('[MP]', reconnect ? 'reconnected' : 'connected',
             'as', window.MP.name, 'spawnTarget=', window.MP.spawnTarget);
-        } catch (e) { console.warn('[MP] subscribe handler failed', e); }
+        } catch (e) {
+          window.MP.ready = false; window.MP.spawnConfirmed = false;
+          showAuthBanner('Could not join multiplayer — refresh to retry', 'error');
+          console.warn('[MP] subscribe handler failed', e);
+        }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         window.MP.ready = false;
         window.MP.spawnConfirmed = false;
@@ -257,6 +260,14 @@
         console.warn('[MP] channel status =', status, '— supabase-js will auto-retry');
       }
     });
+
+    recoverSession = async function () {
+      await ensureSessionRow(true);
+      await loadSessions();
+      await loadProfile();
+      window.MP.ready = true;
+      window.MP.connState = 'online';
+    };
 
     // ---- Local broadcast (12Hz) ----
     let lastSent = 0;
@@ -339,7 +350,13 @@
           }
           return null;
         }
-        return (payload && payload.result) || null;
+        const result = (payload && payload.result) || null;
+        if (result) {
+          const remote = window.MP_REMOTE.get(targetClientId);
+          if (remote) { remote.hp = result.target_hp; remote.maxHp = result.target_max_hp; }
+          if (result.killed) await loadProfile();
+        }
+        return result;
       } catch (e) { return null; }
     };
 
@@ -368,6 +385,7 @@
         if (row) {
           window.MP.profile = row;
           window.MP.profileLoaded = true;
+          if (typeof window.onProfileUpdated === 'function') window.onProfileUpdated(row, 'load');
         }
       } catch (e) { console.warn('[MP] profile load exception', e); }
     }

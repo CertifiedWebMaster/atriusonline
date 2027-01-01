@@ -708,7 +708,7 @@ class GameScene extends Phaser.Scene {
     });
     if (window.MP_REMOTE) {
       for (const [cid, rp] of window.MP_REMOTE.entries()) {
-        if (!rp || typeof rp.x !== 'number') continue;
+        if (!rp || !Number.isFinite(rp.x) || !Number.isFinite(rp.y)) continue;
         const vx = rp.x - bx, vy = rp.y - by;
         const dist = Math.hypot(vx, vy);
         if (dist < 1 || dist > 350 || dist >= nearestHitDist) continue;
@@ -758,12 +758,8 @@ class GameScene extends Phaser.Scene {
           if (!res) return;
           this.showDamage(tx, ty - 10, '-' + res.damage, '#ff8844');
           if (res.killed) {
-            if (window.addKillFeed) window.addKillFeed('*TheJames killed ' + tname);
-            this.playerKills = (this.playerKills || 0) + 1;
-            this.playerMoney = (this.playerMoney || 0) + 100;
-            if (window.MP.saveProfile) {
-              window.MP.saveProfile({ money: this.playerMoney, kills: this.playerKills });
-            }
+            if (window.addKillFeed) window.addKillFeed((window.MP.name || 'Player') + ' killed ' + tname);
+            // Rewards and kills are loaded from the server, never incremented twice locally.
           }
         });
       }
@@ -1195,7 +1191,8 @@ class GameScene extends Phaser.Scene {
       const haveTarget = target && Number.isFinite(target.x) && Number.isFinite(target.y)
         && (target.x !== 0 || target.y !== 0);
       if (haveTarget) {
-        this.player.setPosition(target.x + (Math.random() * 24 - 12), target.y + (Math.random() * 24 - 12));
+        // Leave room for the muzzle so nearby players can aim at each other.
+        this.player.setPosition(target.x + 48, target.y + (Math.random() * 24 - 12));
         this.cameras.main.centerOn(this.player.x, this.player.y);
       }
       if (window.showSpawnBanner) {
@@ -1251,8 +1248,8 @@ class GameScene extends Phaser.Scene {
         window.MP.saveProfile({
           hp: this.playerHP, max_hp: this.playerMaxHP,
           armor: this.playerArmor, max_armor: this.playerMaxArmor,
-          level: this.playerLevel, money: this.playerMoney,
-          kills: this.playerKills || 0, deaths: this.playerDeaths || 0,
+          level: this.playerLevel,
+          // PvP kills/deaths are server-owned; do not write stale local values back.
           job: this.playerJob || 'None', bounty: this.playerBounty || 0,
           inventory: this.playerInventory || {},
         });
@@ -1280,6 +1277,7 @@ class GameScene extends Phaser.Scene {
     // Reconcile remote sprites
     const remote = window.MP_REMOTE || new Map();
     for (const [id, p] of remote) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
       let entry = this.remoteMap.get(id);
       if (!entry) {
         const body = this.add.rectangle(0, 4, 12, 14, 0x3d4a2a).setStrokeStyle(1, 0x1f2614);
@@ -1292,7 +1290,7 @@ class GameScene extends Phaser.Scene {
           stroke: '#000', strokeThickness: 2,
         }).setOrigin(0.5);
         const container = this.add.container(p.x, p.y, [body, head, helmet, hpBg, hpFill, label]);
-        container.setDepth(99);
+        container.setDepth(Math.floor(p.y / 2) + 10);
         entry = { container, body, head, helmet, hpBg, hpFill, label, tx: p.x, ty: p.y };
         this.remoteMap.set(id, entry);
       }
@@ -1300,6 +1298,8 @@ class GameScene extends Phaser.Scene {
       entry.tx = p.x; entry.ty = p.y;
       entry.container.x += (entry.tx - entry.container.x) * 0.25;
       entry.container.y += (entry.ty - entry.container.y) * 0.25;
+      // Match the local soldier's world depth so scenery/overlays do not hide remotes.
+      entry.container.setDepth(Math.floor(entry.container.y / 2) + 10);
       // Walking bob
       const bob = p.animPose === 'walk' ? ((p.frame & 1) ? -1 : 0) : ((p.frame & 1) ? -1 : 0);
       entry.body.y = 4 + bob;
@@ -1312,7 +1312,7 @@ class GameScene extends Phaser.Scene {
       entry.hpFill.width = 20 * pct;
       entry.hpFill.x = -10 + (10 * pct);
       entry.hpFill.fillColor = pct > 0.5 ? 0x44dd44 : pct > 0.25 ? 0xffcc00 : 0xff4444;
-      entry.container.scaleX = p.flipX ? -1 : 1;
+      entry.body.scaleX = p.flipX ? -1 : 1;
       if (entry.label.text !== p.name) entry.label.setText(p.name || 'Player');
     }
     // Remove sprites for players that have left

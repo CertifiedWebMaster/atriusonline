@@ -1261,11 +1261,15 @@ window.onRemotePickup = function (p) {
 window.onProfileUpdated = function (profile, source) {
   // Hot-apply armor + stats to running game so HUD updates immediately
   if (window.__game && window.__game.scene && window.__game.scene.scenes) {
-    const sc = window.__game.scene.scenes[0];
+    const sc = window.__game.scene.scenes.find(scene => scene.player && scene.updateHUD);
     if (sc) {
       if (typeof profile.armor === 'number')     sc.playerArmor = profile.armor;
       if (typeof profile.max_armor === 'number') sc.playerMaxArmor = profile.max_armor;
       if (profile.inventory) sc.playerInventory = profile.inventory;
+      if (typeof profile.kills === 'number') sc.playerKills = profile.kills;
+      if (typeof profile.deaths === 'number') sc.playerDeaths = profile.deaths;
+      if (profile.money != null) sc.playerMoney = Number(profile.money);
+
       if (sc.updateHUD) sc.updateHUD();
     }
   }
