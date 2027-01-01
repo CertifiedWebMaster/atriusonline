@@ -25,7 +25,7 @@ export type Database = {
           equipped_armor: string | null
           equipped_weapon: string | null
           hp: number
-          inventory: Json
+          inventory: NonNullable<Json>
           job: string
           kills: number
           level: number
@@ -36,6 +36,7 @@ export type Database = {
           owner_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           armor?: number
           bounty?: number
@@ -46,7 +47,7 @@ export type Database = {
           equipped_armor?: string | null
           equipped_weapon?: string | null
           hp?: number
-          inventory?: Json
+          inventory?: NonNullable<Json>
           job?: string
           kills?: number
           level?: number
@@ -67,7 +68,7 @@ export type Database = {
           equipped_armor?: string | null
           equipped_weapon?: string | null
           hp?: number
-          inventory?: Json
+          inventory?: NonNullable<Json>
           job?: string
           kills?: number
           level?: number
@@ -92,6 +93,7 @@ export type Database = {
           x: number
           y: number
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
@@ -154,7 +156,7 @@ export type Database = {
           equipped_armor: string | null
           equipped_weapon: string | null
           hp: number
-          inventory: Json
+          inventory: NonNullable<Json>
           job: string
           kills: number
           level: number
@@ -172,7 +174,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      gc_player_sessions: { Args: never; Returns: undefined }
+      gc_player_sessions: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       get_spawn_target: {
         Args: { p_client_id: string }
         Returns: {
@@ -182,7 +187,7 @@ export type Database = {
           y: number
         }[]
       }
-      item_catalog: { Args: never; Returns: Json }
+      item_catalog: { Args: Record<PropertyKey, never>; Returns: Json }
       load_or_create_profile: {
         Args: { p_client_id: string; p_name: string }
         Returns: {
@@ -195,7 +200,7 @@ export type Database = {
           equipped_armor: string | null
           equipped_weapon: string | null
           hp: number
-          inventory: Json
+          inventory: NonNullable<Json>
           job: string
           kills: number
           level: number
@@ -225,7 +230,7 @@ export type Database = {
           equipped_armor: string | null
           equipped_weapon: string | null
           hp: number
-          inventory: Json
+          inventory: NonNullable<Json>
           job: string
           kills: number
           level: number
